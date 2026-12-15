@@ -45,9 +45,24 @@ it('image zoom clamps between 0.25 and 8', async () => {
   const im = c.querySelector('img')!;
   const inn = c.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!;
   const out = c.querySelector<HTMLButtonElement>('[aria-label="Zoom out"]')!;
+  expect(im.alt).toBe('Image preview');
   expect(im.style.maxWidth).toBe('100%');
+  inn.click();
+  expect(im.parentElement!.style.overflow).toBe('auto');
+  expect(im.style.maxWidth).toBe('none');
+  expect(parseFloat(im.style.width)).toBeCloseTo(141.42, 1);
   for (let i = 0; i < 30; i++) inn.click();
-  expect(im.style.transform).toBe('scale(8)');
+  expect(im.style.width).toBe('800%');
   for (let i = 0; i < 60; i++) out.click();
-  expect(im.style.transform).toBe('scale(0.25)');
+  expect(im.style.width).toBe('25%');
+});
+
+it('video dispose pauses and drops src', async () => {
+  const c = document.createElement('div');
+  const h = await video('https://x.test/v', c, ctx);
+  const v = c.querySelector('video')!;
+  const pause = vi.spyOn(v, 'pause');
+  h.dispose();
+  expect(pause).toHaveBeenCalled();
+  expect(v.hasAttribute('src')).toBe(false);
 });

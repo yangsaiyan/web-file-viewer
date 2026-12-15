@@ -13,6 +13,9 @@ const video: Renderer = async (src, container) => {
     dispose() {
       if (done) return;
       done = true;
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
       v.remove();
       if (typeof src !== 'string') URL.revokeObjectURL(url);
     },

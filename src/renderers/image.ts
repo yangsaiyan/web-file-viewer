@@ -8,7 +8,9 @@ const image: Renderer = async (src, container) => {
   const bar = document.createElement('div');
   const img = document.createElement('img');
   img.src = url;
-  img.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;';
+  img.alt = 'Image preview';
+  wrap.style.cssText = 'overflow:auto;max-width:100%;max-height:100%;';
+  img.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;';
   let scale = 1;
   const zoom = (label: string, text: string, f: number) => {
     const b = document.createElement('button');
@@ -17,7 +19,9 @@ const image: Renderer = async (src, container) => {
     b.setAttribute('aria-label', label);
     b.onclick = () => {
       scale = Math.min(MAX, Math.max(MIN, scale * f));
-      img.style.transform = `scale(${scale})`;
+      const fit = scale === 1;
+      img.style.maxWidth = img.style.maxHeight = fit ? '100%' : 'none';
+      img.style.width = fit ? '' : `${scale * 100}%`;
     };
     bar.append(b);
   };
