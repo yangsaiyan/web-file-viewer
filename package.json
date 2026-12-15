@@ -34,6 +34,7 @@
     "docx-preview": "^0.4.1",
     "dompurify": "^3.5.1",
     "exceljs": "^4.4.0",
-    "papaparse": "^5.7.2"
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438"
   }
 }

@@ -1,7 +1,188 @@
-// placeholder: replaced by its renderer task
-import { UnsupportedTypeError } from '../errors';
+import { GlobalWorkerOptions, TextLayer, getDocument } from 'pdfjs-dist';
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
+import { ParseError } from '../errors';
 import type { Renderer } from '../types';
 
-export default (async () => {
-  throw new UnsupportedTypeError('pdf renderer not implemented yet');
-}) as Renderer;
+export function clampPage(n: number, total: number): number {
+  return Math.min(Math.max(Math.trunc(n) || 1, 1), Math.max(total, 1));
+}
+
+const clampZoom = (z: number) => Math.min(Math.max(z, 0.5), 4);
+
+interface Slot { gen: number; task?: RenderTask; text?: TextLayer }
+
+const pdf: Renderer = async (src, container, ctx) => {
+  const aborted = () => ctx.signal.aborted && new ParseError('aborted');
+  if (aborted()) throw aborted();
+  GlobalWorkerOptions.workerSrc =
+    ctx.options.pdfWorkerSrc ?? new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+
+  // PDF JavaScript/XFA stay off: no enableScripting-style options, eval disabled
+  const params = { isEvalSupported: false } as const;
+  let task: ReturnType<typeof getDocument> | undefined;
+  let doc: PDFDocumentProxy;
+  let base: { width: number; height: number };
+  try {
+    task = getDocument(typeof src === 'string' ? { ...params, url: src } : { ...params, data: new Uint8Array(await src.arrayBuffer()) });
+    doc = await task.promise;
+    if (aborted()) throw aborted();
+    const p = await doc.getPage(1);
+    base = p.getViewport({ scale: 1 });
+  } catch (e) {
+    task?.destroy();
+    if (e instanceof ParseError) throw e;
+    const name = (e as { name?: string } | null)?.name;
+    throw new ParseError(name === 'PasswordException' ? 'pdf is password protected' : 'failed to open pdf', { cause: e });
+  }
+
+  const total = doc.numPages;
+  let zoom = 1;
+  let disposed = false;
+  const el = (t: string) => document.createElement(t);
+  const btn = (label: string, text: string, onClick: () => void) => {
+    const b = el('button') as HTMLButtonElement;
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.textContent = text;
+    b.onclick = onClick;
+    return b;
+  };
+
+  const root = el('div');
+  const scroller = el('div');
+  scroller.style.cssText = 'overflow:auto;max-height:80vh;text-align:center';
+  const input = el('input') as HTMLInputElement;
+  input.type = 'number';
+  input.min = '1';
+  input.max = String(total);
+  input.value = '1';
+  input.setAttribute('aria-label', 'Page number');
+  const totalLabel = el('span');
+  totalLabel.textContent = ` / ${total}`;
+
+  const slots: Slot[] = [];
+  const holders: HTMLElement[] = [];
+  const visible = new Set<number>();
+  const size = (w: number, h: number, i: number) => {
+    holders[i]!.style.width = `${w}px`;
+    holders[i]!.style.height = `${h}px`;
+  };
+  for (let i = 0; i < total; i++) {
+    const h = el('div');
+    h.dataset.page = String(i + 1);
+    h.style.cssText = 'position:relative;margin:8px auto;background:#fff';
+    holders.push(h);
+    slots.push({ gen: 0 });
+    size(base.width * zoom, base.height * zoom, i);
+    scroller.append(h);
+  }
+
+  const clear = (i: number) => {
+    const s = slots[i]!;
+    s.gen++;
+    s.task?.cancel();
+    s.text?.cancel();
+    s.task = s.text = undefined;
+    holders[i]!.replaceChildren();
+  };
+
+  const draw = async (i: number) => {
+    const s = slots[i]!;
+    if (s.task || holders[i]!.firstChild) return;
+    const gen = ++s.gen;
+    const stale = () => disposed || s.gen !== gen;
+    try {
+      const page: PDFPageProxy = await doc.getPage(i + 1);
+      if (stale()) return;
+      const vp = page.getViewport({ scale: zoom });
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      size(vp.width, vp.height, i);
+      const canvas = el('canvas') as HTMLCanvasElement;
+      canvas.width = Math.floor(vp.width * dpr);
+      canvas.height = Math.floor(vp.height * dpr);
+      canvas.style.cssText = 'width:100%;height:100%;display:block';
+      const layer = el('div');
+      layer.style.cssText = 'position:absolute;inset:0;overflow:hidden;line-height:1';
+      layer.style.setProperty('--total-scale-factor', String(zoom));
+      layer.style.setProperty('--scale-round-x', '1px');
+      layer.style.setProperty('--scale-round-y', '1px');
+      holders[i]!.replaceChildren(canvas, layer);
+      s.task = page.render({
+        canvas,
+        canvasContext: canvas.getContext('2d')!,
+        viewport: vp,
+        transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
+      });
+      await s.task.promise;
+      if (stale()) return;
+      s.text = new TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport: vp });
+      await s.text.render();
+      if (stale()) return;
+      // pdf.js styles spans via its stylesheet, which we don't load: make them invisible but selectable
+      for (const sp of Array.from(layer.children) as HTMLElement[]) {
+        sp.style.cssText += ';position:absolute;white-space:pre;color:transparent;transform-origin:0 0;cursor:text';
+      }
+    } catch (e) {
+      if (stale() || (e as { name?: string } | null)?.name === 'RenderingCancelledException') return;
+      holders[i]!.textContent = 'failed to render page';
+    }
+  };
+
+  const io =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              const i = Number((e.target as HTMLElement).dataset.page) - 1;
+              if (e.isIntersecting) { visible.add(i); void draw(i); } else { visible.delete(i); clear(i); }
+            }
+            if (visible.size && document.activeElement !== input) input.value = String(Math.min(...visible) + 1);
+          },
+          { root: scroller, rootMargin: '100% 0px' }, // render one viewport around, free the rest
+        )
+      : undefined;
+  if (io) holders.forEach((h) => io.observe(h));
+  else holders.forEach((_, i) => void draw(i)); // ponytail: no IntersectionObserver => render all; fine for old/odd hosts only
+
+  const go = (n: number) => {
+    const p = clampPage(n, total);
+    input.value = String(p);
+    holders[p - 1]!.scrollIntoView?.();
+  };
+  const setZoom = (z: number) => {
+    zoom = clampZoom(z);
+    holders.forEach((_, i) => {
+      clear(i);
+      size(base.width * zoom, base.height * zoom, i);
+    });
+    // redraw what is on screen; IO only reports changes, so re-observe to get a fresh callback
+    if (io) holders.forEach((h) => { io.unobserve(h); io.observe(h); });
+    else holders.forEach((_, i) => void draw(i));
+  };
+  input.onchange = () => go(Number(input.value));
+
+  const bar = el('div');
+  bar.append(
+    btn('Previous page', '‹', () => go(Number(input.value) - 1)),
+    input,
+    totalLabel,
+    btn('Next page', '›', () => go(Number(input.value) + 1)),
+    btn('Zoom out', '−', () => setZoom(zoom - 0.25)),
+    btn('Zoom in', '+', () => setZoom(zoom + 0.25)),
+  );
+  root.append(bar, scroller);
+  container.append(root);
+
+  return {
+    info: { pages: total },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      io?.disconnect();
+      holders.forEach((_, i) => clear(i));
+      void task!.destroy(); // also terminates the worker
+      root.remove();
+    },
+  };
+};
+export default pdf;
