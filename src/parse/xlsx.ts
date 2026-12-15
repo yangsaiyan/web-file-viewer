@@ -31,9 +31,10 @@ function show(cell: ExcelJS.Cell): string {
   return cell.text;
 }
 
-// ponytail: output cap, a tiny file can declare XFD1048576; upgrade path is streaming/chunked parsing.
+// ponytail: output cap (rows x cols plus total slot cap), a tiny file can declare XFD1048576; upgrade path is streaming/chunked parsing.
 const MAX_ROWS = 200_000;
 const MAX_COLS = 1_000;
+const MAX_SLOTS = 5_000_000; // sum of per-row last columns, checked before allocating
 
 export async function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows: string[][] }[]> {
   try {
@@ -43,17 +44,24 @@ export async function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows:
       .filter((ws) => ws.state === 'visible')
       .map((ws) => {
         const cells: [number, number, string][] = [];
+        const last = new Map<number, number>(); // row -> last populated column
         let maxR = 0;
-        let maxC = 0;
+        let slots = 0;
         ws.eachRow((row, r) => {
           row.eachCell((cell, c) => {
             if (r > MAX_ROWS || c > MAX_COLS) throw new ParseError('sheet too large');
             cells.push([r, c, show(cell)]);
+            const prev = last.get(r) ?? 0;
+            if (c > prev) {
+              slots += c - prev;
+              last.set(r, c);
+              if (slots > MAX_SLOTS) throw new ParseError('sheet too large');
+            }
             maxR = Math.max(maxR, r);
-            maxC = Math.max(maxC, c);
           });
         });
-        const rows: string[][] = Array.from({ length: maxR }, () => Array<string>(maxC).fill(''));
+        // ragged rows: each padded only to its own last column; gap rows are []
+        const rows: string[][] = Array.from({ length: maxR }, (_, i) => Array<string>(last.get(i + 1) ?? 0).fill(''));
         for (const [r, c, t] of cells) rows[r - 1]![c - 1] = t;
         return { name: ws.name, rows };
       });

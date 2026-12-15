@@ -107,3 +107,22 @@ it('rejects oversized used range quickly', async () => {
     expect(Date.now() - t).toBeLessThan(2000);
   }
 });
+
+it('ragged rows: far row + wide row do not allocate a dense grid', async () => {
+  const b = xlsxCustom(
+    '<row r="1"><c r="ALL1" t="inlineStr"><is><t>w</t></is></c></row><row r="200000"><c r="A200000" t="inlineStr"><is><t>z</t></is></c></row>',
+  );
+  const t = Date.now();
+  const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
+  expect(Date.now() - t).toBeLessThan(2000);
+  expect(s!.rows.length).toBe(200000);
+  expect(s!.rows[0]!.length).toBe(1000);
+  expect(s!.rows[0]![999]).toBe('w');
+  expect(s!.rows[1]).toEqual([]);
+  expect(s!.rows[199999]).toEqual(['z']);
+  expect(s!.rows.reduce((n, r) => n + r.length, 0)).toBe(1001);
+});
+it('rejects when summed per-row widths exceed the slot cap', async () => {
+  const rows = Array.from({ length: 5001 }, (_, i) => `<row r="${i + 1}"><c r="ALL${i + 1}" t="inlineStr"><is><t>x</t></is></c></row>`).join('');
+  await expect(parseXlsx(xlsxCustom(rows).buffer.slice(0) as ArrayBuffer)).rejects.toThrow('sheet too large');
+});
