@@ -27,4 +27,13 @@ describe('parseCsv', () => {
   it('drops a single trailing empty row', () => {
     expect(parseCsv(enc('a,b\n1,2\n'))).toEqual([['a', 'b'], ['1', '2']]);
   });
+  it.each([';', '\t', '|'])('detects 2-column %j with a trailing newline (LF and CRLF)', (d) => {
+    for (const nl of ['\n', '\r\n']) {
+      const text = ['a', 'b'].join(d) + nl + ['1', '2'].join(d) + nl + ['3', '4'].join(d) + nl;
+      expect(parseCsv(enc(text))).toEqual([['a', 'b'], ['1', '2'], ['3', '4']]);
+    }
+  });
+  it('keeps a real empty last row (only one trailing newline is a terminator)', () => {
+    expect(parseCsv(enc('a,b\n1,2\n\n'))).toEqual([['a', 'b'], ['1', '2'], ['']]);
+  });
 });

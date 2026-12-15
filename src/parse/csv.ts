@@ -12,11 +12,10 @@ function decode(buf: ArrayBuffer): string {
 }
 
 export function parseCsv(buf: ArrayBuffer): string[][] {
-  const { data } = Papa.parse<string[]>(decode(buf), {
+  // One trailing newline terminates the last row; left in, its empty "row" skews PapaParse's delimiter guess.
+  const { data } = Papa.parse<string[]>(decode(buf).replace(/\r?\n$/, ''), {
     delimitersToGuess: [',', ';', '\t', '|'],
     skipEmptyLines: false,
   });
-  const last = data[data.length - 1];
-  if (last && last.length === 1 && last[0] === '') data.pop();
   return data;
 }
