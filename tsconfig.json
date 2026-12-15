@@ -5,5 +5,5 @@
     "noUncheckedIndexedAccess": true, "skipLibCheck": true, "noEmit": true,
     "isolatedModules": true, "types": []
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "demo", "vite.config.ts"]
 }

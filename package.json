@@ -17,7 +17,8 @@
   "scripts": {
     "build": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev": "vite --config demo/vite.config.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
