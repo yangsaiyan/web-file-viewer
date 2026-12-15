@@ -99,6 +99,47 @@ describe('load failures', () => {
   });
 });
 
+describe('video suspend / image decode tolerance', () => {
+  const suspend = (v: HTMLVideoElement, state: number) => {
+    Object.defineProperty(v, 'networkState', { value: state, configurable: true });
+    v.dispatchEvent(new Event('suspend'));
+  };
+  it('video suspend with NETWORK_IDLE resolves', async () => {
+    const c = document.createElement('div');
+    const p = video('u', c, ctx);
+    suspend(c.querySelector('video')!, 1);
+    await expect(p).resolves.toHaveProperty('dispose');
+  });
+  it('video suspend with NETWORK_LOADING does not resolve; error still rejects', async () => {
+    const c = document.createElement('div');
+    const p = video('u', c, ctx);
+    const v = c.querySelector('video')!;
+    let settled = false;
+    p.then(() => (settled = true), () => (settled = true));
+    suspend(v, 2);
+    await Promise.resolve(); await Promise.resolve();
+    expect(settled).toBe(false);
+    v.dispatchEvent(new Event('error'));
+    await expect(p).rejects.toThrow('failed to load video');
+  });
+  it('image decode rejection but displayable -> resolves', async () => {
+    decode.mockRejectedValue(new DOMException('big', 'EncodingError'));
+    const spy = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    const spy2 = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100);
+    const c = document.createElement('div');
+    await expect(image('u', c, ctx)).resolves.toHaveProperty('dispose');
+    spy.mockRestore(); spy2.mockRestore();
+  });
+  it('image decode rejection and not displayable -> ParseError', async () => {
+    decode.mockRejectedValue(new DOMException('bad', 'EncodingError'));
+    const spy = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    const spy2 = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0);
+    const c = document.createElement('div');
+    await expect(image('u', c, ctx)).rejects.toThrow('failed to load image');
+    spy.mockRestore(); spy2.mockRestore();
+  });
+});
+
 it('video has controls and preload=metadata', async () => {
   const c = document.createElement('div');
   await open(video, 'u', c);

@@ -1,12 +1,19 @@
 import type { Renderer } from '../types';
-import { on, settle } from './loaded';
+import { settle } from './loaded';
+
+const NETWORK_IDLE = 1; // HTMLMediaElement.NETWORK_IDLE (undefined in happy-dom)
 
 const video: Renderer = async (src, container, ctx) => {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   const v = document.createElement('video');
   v.controls = true;
   v.preload = 'metadata';
-  const meta = on(v, 'loadedmetadata');
+  // Data Saver / iOS Low Data Mode skip preload: 'suspend' while idle means "ready, waiting for play".
+  const meta = new Promise<void>((resolve, reject) => {
+    v.addEventListener('loadedmetadata', () => resolve(), { once: true });
+    v.addEventListener('suspend', () => v.networkState === NETWORK_IDLE && resolve());
+    v.addEventListener('error', reject, { once: true });
+  });
   v.src = url;
   v.style.cssText = 'max-width:100%;max-height:100%;';
   container.append(v);

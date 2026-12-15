@@ -38,7 +38,14 @@ const image: Renderer = async (src, container, ctx) => {
     if (typeof src !== 'string') URL.revokeObjectURL(url);
   };
   try {
-    await settle(typeof img.decode === 'function' ? img.decode() : on(img, 'load'), ctx.signal, 'failed to load image');
+    const loaded =
+      typeof img.decode === 'function'
+        ? img.decode().catch((e: unknown) => {
+            // decode() can reject (EncodingError) for huge images that still display
+            if (!(img.complete && img.naturalWidth > 0)) throw e;
+          })
+        : on(img, 'load');
+    await settle(loaded, ctx.signal, 'failed to load image');
   } catch (e) {
     dispose();
     throw e;
