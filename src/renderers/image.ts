@@ -1,8 +1,9 @@
 import type { Renderer } from '../types';
+import { on, settle } from './loaded';
 
 const MIN = 0.25, MAX = 8, STEP = 2 ** 0.5;
 
-const image: Renderer = async (src, container) => {
+const image: Renderer = async (src, container, ctx) => {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   const wrap = document.createElement('div');
   const bar = document.createElement('div');
@@ -30,13 +31,18 @@ const image: Renderer = async (src, container) => {
   wrap.append(bar, img);
   container.append(wrap);
   let done = false;
-  return {
-    dispose() {
-      if (done) return;
-      done = true;
-      wrap.remove();
-      if (typeof src !== 'string') URL.revokeObjectURL(url);
-    },
+  const dispose = () => {
+    if (done) return;
+    done = true;
+    wrap.remove();
+    if (typeof src !== 'string') URL.revokeObjectURL(url);
   };
+  try {
+    await settle(typeof img.decode === 'function' ? img.decode() : on(img, 'load'), ctx.signal, 'failed to load image');
+  } catch (e) {
+    dispose();
+    throw e;
+  }
+  return { dispose };
 };
 export default image;
