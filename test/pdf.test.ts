@@ -122,6 +122,19 @@ it('url -> {url}, blob -> {data}, eval off', async () => {
   expect(a.data).toBeInstanceOf(Uint8Array);
   expect(a.isEvalSupported).toBe(false);
 });
+it('resource folder options are passed to getDocument only when provided', async () => {
+  (await run(blob())).dispose();
+  const a = getDocument.mock.calls[0]![0];
+  for (const k of ['cMapUrl', 'cMapPacked', 'standardFontDataUrl', 'wasmUrl']) expect(k in a).toBe(false);
+  (await run(blob(), ctx({ pdfCMapUrl: '/pdf/cmaps/', pdfStandardFontDataUrl: '/pdf/fonts/', pdfWasmUrl: '/pdf/wasm/' }))).dispose();
+  expect(getDocument.mock.calls[1]![0]).toMatchObject({
+    cMapUrl: '/pdf/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdf/fonts/', wasmUrl: '/pdf/wasm/', isEvalSupported: false,
+  });
+  (await run(blob(), ctx({ pdfWasmUrl: '/w/' }))).dispose();
+  const c = getDocument.mock.calls[2]![0];
+  expect(c.wasmUrl).toBe('/w/');
+  expect('cMapUrl' in c || 'standardFontDataUrl' in c).toBe(false);
+});
 it('worker src: option wins, default is the bundled worker', async () => {
   (await run(blob(), ctx({ pdfWorkerSrc: '/w.mjs' }))).dispose();
   expect(GlobalWorkerOptions.workerSrc).toBe('/w.mjs');

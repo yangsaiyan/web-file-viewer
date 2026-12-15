@@ -3,6 +3,12 @@ export type FileType = 'png' | 'jpeg' | 'webp' | 'avif' | 'mp4' | 'webm' | 'pdf'
 export interface ViewerOptions {
   maxFileSize?: number;
   pdfWorkerSrc?: string;
+  /** Folder URL (trailing slash) of pdfjs-dist's `cmaps/`, needed for many CJK PDFs. */
+  pdfCMapUrl?: string;
+  /** Folder URL (trailing slash) of pdfjs-dist's `standard_fonts/`, for PDFs that use non-embedded standard fonts. */
+  pdfStandardFontDataUrl?: string;
+  /** Folder URL (trailing slash) of pdfjs-dist's `wasm/` (JPEG 2000 / JBIG2 decoders, common in scanned PDFs). */
+  pdfWasmUrl?: string;
   onError?(e: ViewerError): void;
   onLoad?(i: LoadInfo): void;
 }

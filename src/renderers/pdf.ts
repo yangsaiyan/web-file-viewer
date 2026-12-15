@@ -19,7 +19,13 @@ const pdf: Renderer = async (src, container, ctx) => {
     ctx.options.pdfWorkerSrc ?? workerUrl;
 
   // PDF JavaScript/XFA stay off: no enableScripting-style options, eval disabled
-  const params = { isEvalSupported: false } as const;
+  const o = ctx.options;
+  const params = {
+    isEvalSupported: false,
+    ...(o.pdfCMapUrl && { cMapUrl: o.pdfCMapUrl, cMapPacked: true }),
+    ...(o.pdfStandardFontDataUrl && { standardFontDataUrl: o.pdfStandardFontDataUrl }),
+    ...(o.pdfWasmUrl && { wasmUrl: o.pdfWasmUrl }),
+  };
   let task: ReturnType<typeof getDocument> | undefined;
   let doc: PDFDocumentProxy;
   let base: { width: number; height: number };
