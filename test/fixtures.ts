@@ -51,3 +51,27 @@ export const zipWithReadme = () => zip({ 'readme.txt': 'hi' });
 export const zipKeyword = () => zip({ 'keyword/a.txt': 'hi' });
 export const zipStoredMention = () =>
   zipSync({ 'notes.txt': [strToU8('see word/document.xml and xl/workbook.xml'), { level: 0 }] });
+
+// two sheets: "Data" (visible; inline string, date-styled serial 45000, formula-looking string) and "Secret" (hidden)
+export const xlsxMulti = () => {
+  const ws = (body: string) =>
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
+  const sheetCT = (n: number) =>
+    `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`;
+  return zip({
+    '[Content_Types].xml': CT(
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheetCT(1) + sheetCT(2),
+    ),
+    '_rels/.rels': RELS('officeDocument', 'xl/workbook.xml'),
+    'xl/workbook.xml':
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Secret" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml':
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': ws(
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>Hi</t></is></c><c r="B1" s="1"><v>45000</v></c><c r="C1" t="inlineStr"><is><t>=HYPERLINK("http://x","y")</t></is></c></row>',
+    ),
+    'xl/worksheets/sheet2.xml': ws('<row r="1"><c r="A1" t="inlineStr"><is><t>hidden</t></is></c></row>'),
+  });
+};
