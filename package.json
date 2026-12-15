@@ -21,11 +21,15 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
     "fflate": "^0.8.4",
     "happy-dom": "^21.0.4",
     "typescript": "^6.0.3",
     "vite": "^8.4.3",
     "vite-plugin-dts": "^5.1.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "papaparse": "^5.7.2"
   }
 }
