@@ -1,4 +1,4 @@
-import { UnsupportedTypeError } from './errors';
+import { ParseError, UnsupportedTypeError } from './errors';
 import type { FileType } from './types';
 
 const EXT: Record<string, FileType> = {
@@ -27,8 +27,19 @@ export async function detectType(blob: Blob, nameHint?: string): Promise<FileTyp
     if (kind) return kind;
     throw new UnsupportedTypeError('Unsupported ZIP-based file');
   }
-  if (h.length && nameHint && typeFromName(nameHint) === 'csv' && !h.includes(0)) return 'csv';
-  if (h.length && !nameHint && !h.includes(0)) return 'csv';
+  // OLE compound file: legacy .xls/.doc, or an encrypted (password-protected) xlsx/docx
+  if (starts(h, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) {
+    if (nameHint && /\.(xlsx|docx)$/i.test(nameHint)) throw new ParseError('file is password protected or in a legacy format');
+    throw new UnsupportedTypeError('Unsupported legacy Office file');
+  }
+  // csv has no signature: text (no NUL, or a UTF-16 BOM) plus a csv hint.
+  // Hint = no name, a .csv name, or an extensionless name with a csv MIME type.
+  const noNul = !h.includes(0);
+  const text = h.length > 0 && (noNul || starts(h, 0xff, 0xfe) || starts(h, 0xfe, 0xff));
+  const mime = blob.type.split(';')[0]!.trim().toLowerCase();
+  const csvMime = mime === 'text/csv' || mime === 'application/csv' || (mime === 'application/vnd.ms-excel' && noNul);
+  const csvHint = !nameHint || typeFromName(nameHint) === 'csv' || (csvMime && !/\.[^./\\]+$/.test(nameHint));
+  if (text && csvHint) return 'csv';
   throw new UnsupportedTypeError('Unsupported or unrecognised file type');
 }
 

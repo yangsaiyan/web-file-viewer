@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+afterEach(() => vi.unstubAllGlobals());
 import { readWithLimit, loadSource } from '../src/source';
 import { FileTooLargeError } from '../src/errors';
 import { detectType } from '../src/detect';
@@ -51,5 +53,20 @@ describe('loadSource', () => {
   it('limits csv blobs only', async () => {
     await expect(loadSource(csvBlob(), { maxFileSize: 3 }, sig)).rejects.toBeInstanceOf(FileTooLargeError);
     expect((await loadSource(csvBlob(), { maxFileSize: 1000 }, sig)).type).toBe('csv');
+  });
+  it('extensionless URL served as text/csv: content-type reaches detection', async () => {
+    const fetchMock = vi.fn(async () => new Response('a;b\n1;2\n', { headers: { 'content-type': 'text/csv' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await loadSource('https://x.test/export?id=1', {}, sig);
+    expect(out.type).toBe('csv');
+    expect(out.blob!.type).toBe('text/csv');
+  });
+  it('non-ok response cancels the body before throwing', async () => {
+    const cancel = vi.fn(async () => {});
+    const res = new Response('nope', { status: 404 });
+    Object.defineProperty(res, 'body', { value: { cancel } });
+    vi.stubGlobal('fetch', vi.fn(async () => res));
+    await expect(loadSource('https://x.test/a.csv', {}, sig)).rejects.toThrow('Fetch failed: 404');
+    expect(cancel).toHaveBeenCalled();
   });
 });

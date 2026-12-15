@@ -58,7 +58,10 @@ export async function loadSource(
     const kind = hint && ['png', 'jpeg', 'webp', 'avif', 'mp4', 'webm'].includes(hint) ? hint : null;
     if (kind) return { url: src, type: kind };
     const res = await fetch(src, { headers: o.headers, credentials: o.credentials, signal });
-    if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Fetch failed: ${res.status}`);
+    }
     const isExempt = (head: Blob) => detectType(head).then((t) => !LIMITED.has(t), () => false);
     const blob = await readWithLimit(res, max, signal, isExempt);
     const type = await detectType(blob, src.split(/[?#]/)[0]);
