@@ -1,3 +1,4 @@
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import { GlobalWorkerOptions, TextLayer, getDocument } from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { ParseError } from '../errors';
@@ -9,13 +10,13 @@ export function clampPage(n: number, total: number): number {
 
 const clampZoom = (z: number) => Math.min(Math.max(z, 0.5), 4);
 
-interface Slot { gen: number; task?: RenderTask; text?: TextLayer }
+interface Slot { gen: number; task?: RenderTask; text?: TextLayer; page?: PDFPageProxy; canvas?: HTMLCanvasElement }
 
 const pdf: Renderer = async (src, container, ctx) => {
   const aborted = () => ctx.signal.aborted && new ParseError('aborted');
   if (aborted()) throw aborted();
   GlobalWorkerOptions.workerSrc =
-    ctx.options.pdfWorkerSrc ?? new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+    ctx.options.pdfWorkerSrc ?? workerUrl;
 
   // PDF JavaScript/XFA stay off: no enableScripting-style options, eval disabled
   const params = { isEvalSupported: false } as const;
@@ -23,10 +24,13 @@ const pdf: Renderer = async (src, container, ctx) => {
   let doc: PDFDocumentProxy;
   let base: { width: number; height: number };
   try {
-    task = getDocument(typeof src === 'string' ? { ...params, url: src } : { ...params, data: new Uint8Array(await src.arrayBuffer()) });
+    const data = typeof src === 'string' ? undefined : new Uint8Array(await src.arrayBuffer());
+    if (aborted()) throw aborted();
+    task = getDocument(data ? { ...params, data } : { ...params, url: src as string });
     doc = await task.promise;
     if (aborted()) throw aborted();
     const p = await doc.getPage(1);
+    if (aborted()) throw aborted();
     base = p.getViewport({ scale: 1 });
   } catch (e) {
     task?.destroy();
@@ -82,7 +86,9 @@ const pdf: Renderer = async (src, container, ctx) => {
     s.gen++;
     s.task?.cancel();
     s.text?.cancel();
-    s.task = s.text = undefined;
+    if (s.canvas) s.canvas.width = s.canvas.height = 0; // free the bitmap now, not at GC
+    s.page?.cleanup();
+    s.task = s.text = s.page = s.canvas = undefined;
     holders[i]!.replaceChildren();
   };
 
@@ -94,12 +100,14 @@ const pdf: Renderer = async (src, container, ctx) => {
     try {
       const page: PDFPageProxy = await doc.getPage(i + 1);
       if (stale()) return;
+      s.page = page;
       const vp = page.getViewport({ scale: zoom });
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       size(vp.width, vp.height, i);
       const canvas = el('canvas') as HTMLCanvasElement;
       canvas.width = Math.floor(vp.width * dpr);
       canvas.height = Math.floor(vp.height * dpr);
+      s.canvas = canvas;
       canvas.style.cssText = 'width:100%;height:100%;display:block';
       const layer = el('div');
       layer.style.cssText = 'position:absolute;inset:0;overflow:hidden;line-height:1';
@@ -136,17 +144,33 @@ const pdf: Renderer = async (src, container, ctx) => {
               const i = Number((e.target as HTMLElement).dataset.page) - 1;
               if (e.isIntersecting) { visible.add(i); void draw(i); } else { visible.delete(i); clear(i); }
             }
-            if (visible.size && document.activeElement !== input) input.value = String(Math.min(...visible) + 1);
           },
           { root: scroller, rootMargin: '100% 0px' }, // render one viewport around, free the rest
         )
       : undefined;
+  // current page: the one with the largest on-screen share (separate from the wider render window above)
+  let current = 1;
+  const ratios = new Map<number, number>();
+  const setCurrent = (p: number) => { current = p; input.value = String(p); };
+  const pageIo =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) ratios.set(Number((e.target as HTMLElement).dataset.page), e.intersectionRatio);
+            let best = 0, bestRatio = 0;
+            for (const [p, r] of ratios) if (r > bestRatio) { best = p; bestRatio = r; }
+            if (best && document.activeElement !== input) setCurrent(best);
+          },
+          { root: scroller, rootMargin: '0px', threshold: [0, 0.25, 0.5, 0.75, 1] },
+        )
+      : undefined;
+  if (pageIo) holders.forEach((h) => pageIo.observe(h));
   if (io) holders.forEach((h) => io.observe(h));
   else holders.forEach((_, i) => void draw(i)); // ponytail: no IntersectionObserver => render all; fine for old/odd hosts only
 
   const go = (n: number) => {
     const p = clampPage(n, total);
-    input.value = String(p);
+    setCurrent(p);
     holders[p - 1]!.scrollIntoView?.();
   };
   const setZoom = (z: number) => {
@@ -163,10 +187,10 @@ const pdf: Renderer = async (src, container, ctx) => {
 
   const bar = el('div');
   bar.append(
-    btn('Previous page', '‹', () => go(Number(input.value) - 1)),
+    btn('Previous page', '‹', () => go(current - 1)),
     input,
     totalLabel,
-    btn('Next page', '›', () => go(Number(input.value) + 1)),
+    btn('Next page', '›', () => go(current + 1)),
     btn('Zoom out', '−', () => setZoom(zoom - 0.25)),
     btn('Zoom in', '+', () => setZoom(zoom + 0.25)),
   );
@@ -179,6 +203,7 @@ const pdf: Renderer = async (src, container, ctx) => {
       if (disposed) return;
       disposed = true;
       io?.disconnect();
+      pageIo?.disconnect();
       holders.forEach((_, i) => clear(i));
       void task!.destroy(); // also terminates the worker
       root.remove();
