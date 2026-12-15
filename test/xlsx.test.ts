@@ -67,3 +67,43 @@ it('maps worker error / onerror / onmessageerror / string src to ParseError', as
   expect(terminate).toHaveBeenCalled();
   await expect(xlsxRenderer('x', document.createElement('div'), ctx())).rejects.toBeInstanceOf(ParseError);
 });
+
+import { formatNumber } from '../src/parse/xlsx';
+import { xlsxCustom } from './fixtures';
+
+it.each([
+  [0.5, '0%', '50%'],
+  [0.256, '0.00%', '25.60%'],
+  [1234.5, '#,##0.00', '1,234.50'],
+  [1234.5, '$#,##0.00', '$1,234.50'],
+  [1234.5, '"$"#,##0.00', '$1,234.50'],
+  [1234.5, '[$€-407]#,##0.00', '€1,234.50'],
+  [3, '0.00', '3.00'],
+  [1234567, '#,##0', '1,234,567'],
+  [42, 'General', '42'],
+  [42, undefined, '42'],
+  [0.00123, '0.00E+00', '0.00123'],
+  [-1234.5, '#,##0.00', '-1,234.50'],
+  [-1234.5, '$#,##0.00', '-$1,234.50'],
+])('formatNumber(%s, %s) = %s', (v, f, out) => {
+  expect(formatNumber(v, f)).toBe(out);
+});
+it('applies cell number format end to end', async () => {
+  const b = xlsxCustom('<row r="1"><c r="A1" s="2"><v>1234.5</v></c></row>', '$#,##0.00');
+  const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
+  expect(s!.rows[0]![0]).toBe('$1,234.50');
+});
+it('formats formula cells with date result as ISO date', async () => {
+  const b = xlsxCustom('<row r="1"><c r="A1" s="1"><f>B1</f><v>45000</v></c></row>');
+  const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
+  expect(s!.rows[0]![0]).toBe('2023-03-15');
+});
+it('rejects oversized used range quickly', async () => {
+  for (const ref of ['XFD1048576', 'ALM1']) {
+    const row = ref === 'ALM1' ? 1 : 1048576;
+    const b = xlsxCustom(`<row r="${row}"><c r="${ref}" t="inlineStr"><is><t>x</t></is></c></row>`);
+    const t = Date.now();
+    await expect(parseXlsx(b.buffer.slice(0) as ArrayBuffer)).rejects.toBeInstanceOf(ParseError);
+    expect(Date.now() - t).toBeLessThan(2000);
+  }
+});
