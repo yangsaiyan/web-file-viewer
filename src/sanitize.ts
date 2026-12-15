@@ -12,7 +12,8 @@ const normalizeCss = (css: string) =>
     .replace(/\\(.)/gs, '$1')
     .replace(/\/\*.*?(\*\/|$)/gs, '');
 
-const BAD = /<|@import|expression\(|behavior|binding|image-set\(|image\(|cross-fade\(|element\(|src\(|javascript:|vbscript:/;
+// A `\` left after one decoding pass means a double escape (u\5c 72l( -> u\72l( = url( to a browser): drop it.
+const BAD = /<|\\|@import|expression\(|behavior|binding|image-set\(|image\(|cross-fade\(|element\(|src\(|javascript:|vbscript:/;
 
 const badChunk = (chunk: string) => {
   const c = chunk.toLowerCase().replace(/\s+/g, '');

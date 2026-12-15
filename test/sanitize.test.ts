@@ -26,6 +26,9 @@ describe('removed', () => {
     ['base', '<base href="http://evil/">', /evil|<base/i],
     ['css escape', '<style>p{background:u\\72l(http://evil)}</style>', /evil/],
     ['css escape attr', '<p style="background:\\75rl(http://evil)">a</p>', /evil/],
+    ['css double escape url', '<style>p{background:u\\5c \\5c 72l(http://evil.example/x)}</style>', /evil/],
+    ['css double escape @import', '<style>@\\5c \\5c 69mport "http://evil.example/";p{color:red}</style>', /evil/],
+    ['css double escape attr', '<p style="background:u\\5c \\5c 72l(http://evil.example/x)">a</p>', /evil/],
     ['css comment', '<style>p{background:url(/**/http://evil)}</style>', /evil/],
     ['css case', '<style>p{background:URL( "http://evil" )}</style>', /evil/],
     ['image-set', '<style>p{background:image-set("http://evil/x" 1x)}</style>', /evil|image-set/i],
@@ -47,6 +50,13 @@ describe('kept', () => {
     const out = s('<style>p{background:url(data:image/png;base64,AAAA);color:red}</style>');
     expect(out).toContain('data:image/png;base64,AAAA');
     expect(out).toContain('color');
+  });
+  it('legit css without backslashes survives next to a dropped escaped statement', () => {
+    const out = s('<style>p{color:blue;background:u\\5c \\5c 72l(http://evil.example/x);margin:0 auto}h1{font-weight:bold}</style>');
+    expect(out).not.toMatch(/evil/);
+    expect(out).toContain('color:blue');
+    expect(out).toContain('margin:0 auto');
+    expect(out).toContain('font-weight:bold');
   });
   it('drops only the bad declaration', () => expect(s('<style>p{background:url(http://evil);color:blue}</style>')).toContain('blue'));
   it('anchor keeps text, strips href, keeps #', () => {
