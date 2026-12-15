@@ -80,4 +80,74 @@ describe('createViewer', () => {
     await v.open(img());
     expect(container.textContent).toBe('ok');
   });
+
+  it('failure renders an inline role=alert with the message (as text); next open replaces it', async () => {
+    let n = 0;
+    const { v, container } = setup(async (s, el, c) => {
+      if (n++ === 0) throw new ParseError('bad <img src=x onerror=alert(1)>');
+      return text('ok')(s, el, c);
+    });
+    await expect(v.open(img())).rejects.toBeInstanceOf(ParseError);
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toBe('bad <img src=x onerror=alert(1)>');
+    expect(container.querySelector('img')).toBeNull();
+    await v.open(img());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toBe('ok');
+  });
+
+  it('destroy after a failure empties the container', async () => {
+    const { v, container } = setup(async () => { throw new ParseError('bad'); });
+    await expect(v.open(img())).rejects.toThrow('bad');
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    v.destroy();
+    expect(container.childNodes.length).toBe(0);
+  });
+
+  it('a superseded open that fails renders no alert', async () => {
+    const g = gate();
+    let calls = 0;
+    const render: Renderer = async (_s, el) => {
+      if (calls++ === 0) { await g.p; throw new ParseError('late failure'); }
+      el.textContent = 'second';
+      return { dispose() {} };
+    };
+    const { v, container, onError } = setup(render);
+    const p1 = v.open(img());
+    await vi.waitFor(() => expect(calls).toBe(1));
+    await v.open(img());
+    g.go();
+    await p1;
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toBe('second');
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('a throwing onLoad does not tear down the render or call onError; error resurfaces async', async () => {
+    const thrown: (() => void)[] = [];
+    vi.stubGlobal('queueMicrotask', (f: () => void) => thrown.push(f));
+    try {
+      const boom = new Error('consumer bug');
+      const { v, container, onError } = setup(text('A'), { onLoad: () => { throw boom; } });
+      await v.open(img());
+      expect(container.textContent).toBe('A');
+      expect(onError).not.toHaveBeenCalled();
+      expect(thrown).toHaveLength(1);
+      expect(thrown[0]!).toThrow(boom);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a throwing onError does not replace the original rejection', async () => {
+    const thrown: (() => void)[] = [];
+    vi.stubGlobal('queueMicrotask', (f: () => void) => thrown.push(f));
+    try {
+      const { v } = setup(async () => { throw new ParseError('original'); }, { onError: () => { throw new Error('consumer bug'); } });
+      await expect(v.open(img())).rejects.toThrow(new ParseError('original'));
+      expect(thrown).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

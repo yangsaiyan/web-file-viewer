@@ -15,6 +15,7 @@ it('renders into a fully sandboxed iframe', async () => {
   const f = host.querySelector('iframe')!;
   expect(f).toBeTruthy();
   expect(f.getAttribute('sandbox')).toBe('');
+  expect(f.getAttribute('title')).toBe('Document preview');
   expect(f.srcdoc).toContain(
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`,
   );

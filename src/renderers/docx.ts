@@ -22,6 +22,7 @@ const docx: Renderer = async (src, container, ctx) => {
   }
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', ''); // no allow-* flags, ever
+  frame.title = 'Document preview';
   frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"></head><body>${html}</body></html>`;
   frame.style.width = '100%';
   frame.style.height = '80vh';

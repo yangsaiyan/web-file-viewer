@@ -1,6 +1,6 @@
 import { ViewerError, ParseError } from './errors';
 import { loadSource } from './source';
-import type { FileType, OpenOptions, Renderer, ViewerOptions } from './types';
+import type { FileType, LoadInfo, OpenOptions, Renderer, ViewerOptions } from './types';
 
 export type Loaders = Record<string, () => Promise<{ default: Renderer }>>;
 
@@ -19,6 +19,11 @@ const defaultLoaders: Loaders = {
 };
 
 const DEFAULT_MAX = 50 * 1024 * 1024;
+
+// A throwing consumer callback must not change the outcome of open(); rethrow it on its own.
+const call = (f: () => void) => {
+  try { f(); } catch (e) { queueMicrotask(() => { throw e; }); }
+};
 
 export function createViewer(container: HTMLElement, options: ViewerOptions = {}, loaders: Loaders = defaultLoaders) {
   let current: { ctrl: AbortController; el: HTMLElement; dispose?: () => void } | null = null;
@@ -39,6 +44,7 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
       const el = document.createElement('div');
       container.append(el);
       const me: NonNullable<typeof current> = (current = { ctrl, el });
+      let info: LoadInfo;
       try {
         const opts = { ...o, maxFileSize: o.maxFileSize ?? options.maxFileSize ?? DEFAULT_MAX };
         const loaded = await loadSource(src, opts, ctrl.signal);
@@ -48,14 +54,23 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
         const out = await render((loaded.blob ?? loaded.url)!, el, { signal: ctrl.signal, options });
         if (ctrl.signal.aborted) { out.dispose(); return; }
         me.dispose = out.dispose;
-        options.onLoad?.({ type: loaded.type, size: loaded.blob?.size ?? 0, ...out.info });
+        info = { type: loaded.type, size: loaded.blob?.size ?? 0, ...out.info };
       } catch (e) {
         if (ctrl.signal.aborted) return; // superseded or destroyed: not an error
         const err = e instanceof ViewerError ? e : new ParseError(e instanceof Error ? e.message : String(e), { cause: e });
-        if (current === me) { me.dispose?.(); el.remove(); current = null; }
-        options.onError?.(err);
+        if (current === me) {
+          try { me.dispose?.(); } catch { /* ignore */ }
+          me.dispose = undefined;
+          // inline error state; the next open()/destroy() removes it
+          const alert = document.createElement('div');
+          alert.setAttribute('role', 'alert');
+          alert.textContent = err.message;
+          el.replaceChildren(alert);
+        }
+        call(() => options.onError?.(err));
         throw err;
       }
+      call(() => options.onLoad?.(info));
     },
     destroy: teardown,
   };
