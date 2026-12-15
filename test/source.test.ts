@@ -1,8 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { readWithLimit, loadSource } from '../src/source';
 import { FileTooLargeError } from '../src/errors';
+import { detectType } from '../src/detect';
 import { csvBlob } from './helpers';
 
+const exempt = (head: Blob) => detectType(head).then((t) => !['csv', 'xlsx', 'docx'].includes(t), () => false);
+const bodyOf = (prefix: string, n: number, headers: Record<string, string> = {}) => {
+  const u = new Uint8Array(n).fill(32);
+  u.set(new TextEncoder().encode(prefix));
+  return new Response(new ReadableStream<Uint8Array>({
+    start(c) { for (let i = 0; i < n; i += 10) c.enqueue(u.slice(i, i + 10)); c.close(); },
+  }), { headers });
+};
 const sig = new AbortController().signal;
 const streamOf = (n: number, chunk = 10) =>
   new ReadableStream<Uint8Array>({
@@ -19,6 +28,19 @@ describe('readWithLimit', () => {
   });
   it('returns a blob under the limit', async () => {
     expect((await readWithLimit(new Response(streamOf(30)), 50, sig)).size).toBe(30);
+  });
+});
+
+describe('readWithLimit isExempt', () => {
+  it('keeps reading an over-limit %PDF stream', async () => {
+    expect((await readWithLimit(bodyOf('%PDF-1.7\n', 100), 50, sig, exempt)).size).toBe(100);
+  });
+  it('still rejects an over-limit CSV stream', async () => {
+    await expect(readWithLimit(bodyOf('a,b\n1,2\n', 100), 50, sig, exempt)).rejects.toBeInstanceOf(FileTooLargeError);
+  });
+  it('Content-Length > max with a PDF body passes', async () => {
+    const r = bodyOf('%PDF-1.7\n', 100, { 'content-length': '100' });
+    expect((await readWithLimit(r, 50, sig, exempt)).size).toBe(100);
   });
 });
 

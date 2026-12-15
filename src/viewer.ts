@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 import { ViewerError, ParseError } from './errors';
 import { loadSource } from './source';
 import type { FileType, OpenOptions, Renderer, ViewerOptions } from './types';
@@ -10,11 +9,14 @@ const KIND: Record<FileType, string> = {
   pdf: 'pdf', csv: 'csv', xlsx: 'xlsx', docx: 'docx',
 };
 
-// import.meta.glob keeps renderers as lazy chunks and tolerates the files not existing yet.
-const globbed = import.meta.glob<{ default: Renderer }>('./renderers/*.ts');
-const defaultLoaders: Loaders = Object.fromEntries(
-  Object.entries(globbed).map(([p, l]) => [/([^/]+)\.ts$/.exec(p)![1]!, l]),
-);
+const defaultLoaders: Loaders = {
+  image: () => import('./renderers/image'),
+  video: () => import('./renderers/video'),
+  pdf: () => import('./renderers/pdf'),
+  csv: () => import('./renderers/csv'),
+  xlsx: () => import('./renderers/xlsx'),
+  docx: () => import('./renderers/docx'),
+};
 
 const DEFAULT_MAX = 50 * 1024 * 1024;
 
