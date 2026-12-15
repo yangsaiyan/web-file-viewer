@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createVirtualTable } from '../src/renderers/table';
 
 describe('createVirtualTable', () => {
@@ -23,5 +23,26 @@ describe('createVirtualTable', () => {
     createVirtualTable(c, [['<img src=x onerror=1>']]);
     expect(c.querySelector('img')).toBeNull();
     expect(c.textContent).toContain('<img src=x onerror=1>');
+  });
+});
+
+describe('createVirtualTable scrolling', () => {
+  it('renders the bottom window after scroll and disconnects observer on dispose', async () => {
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect = disconnect; });
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => { f(); return 1; });
+    const c = document.createElement('div');
+    const rows = Array.from({ length: 100000 }, (_, i) => [`r${i}`]);
+    const t = createVirtualTable(c, rows);
+    const sc = c.firstElementChild as HTMLElement;
+    Object.defineProperty(sc, 'clientHeight', { value: 240 });
+    sc.scrollTop = 100000 * 24 - 240;
+    sc.dispatchEvent(new Event('scroll'));
+    expect(c.textContent).toContain('r99999');
+    expect(c.textContent).not.toContain('r0r1');
+    expect(c.querySelectorAll('tr').length).toBeLessThan(200);
+    t.dispose();
+    expect(disconnect).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

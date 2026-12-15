@@ -28,6 +28,7 @@ const csv: Renderer = async (src, container, ctx) => {
       });
       worker.onmessage = (e: MessageEvent<{ rows?: string[][]; error?: string }>) =>
         e.data.error !== undefined ? reject(new ParseError(e.data.error)) : resolve(e.data.rows ?? []);
+      worker.onmessageerror = () => reject(new ParseError('could not read worker response'));
       worker.onerror = (e) => reject(new ParseError(e.message || 'csv worker failed'));
       worker.postMessage({ buf }, [buf]);
     });

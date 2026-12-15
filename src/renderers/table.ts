@@ -5,7 +5,7 @@ const FALLBACK_VIEWPORT = 600; // used when layout reports 0 height (e.g. happy-
 export function createVirtualTable(container: HTMLElement, rows: string[][]): { dispose(): void } {
   const cols = rows.reduce((m, r) => Math.max(m, r.length), 0);
   const scroller = document.createElement('div');
-  scroller.style.cssText = 'overflow:auto;height:100%;max-height:100%;position:relative;';
+  scroller.style.cssText = 'overflow:auto;height:100%;max-height:80vh;position:relative;';
   const table = document.createElement('table');
   table.style.cssText = 'border-collapse:collapse;table-layout:auto;';
   const tbody = document.createElement('tbody');
@@ -15,7 +15,10 @@ export function createVirtualTable(container: HTMLElement, rows: string[][]): { 
 
   const spacer = (h: number) => {
     const tr = document.createElement('tr');
-    tr.style.height = `${h}px`;
+    const td = document.createElement('td');
+    td.colSpan = Math.max(cols, 1);
+    td.style.cssText = `padding:0;border:0;height:${h}px;`;
+    tr.append(td);
     return tr;
   };
 
@@ -50,10 +53,13 @@ export function createVirtualTable(container: HTMLElement, rows: string[][]): { 
   };
   scroller.addEventListener('scroll', onScroll);
   render();
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(render) : undefined;
+  ro?.observe(scroller);
 
   return {
     dispose() {
       scroller.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
       if (raf) cancelAnimationFrame(raf);
       scroller.remove();
     },

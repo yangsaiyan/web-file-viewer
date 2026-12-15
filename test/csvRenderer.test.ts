@@ -18,7 +18,7 @@ it('renders rows from worker and terminates on dispose', async () => {
   const terminate = stub((w) => w.onmessage({ data: { rows: [['a', 'b']] } }));
   const c = document.createElement('div');
   const r = await csv(new Blob(['a,b']), c, ctx());
-  expect(c.querySelectorAll('td').length).toBe(2);
+  expect(c.querySelectorAll('td:not([colspan])').length).toBe(2);
   r.dispose();
   expect(terminate).toHaveBeenCalled();
 });
@@ -28,4 +28,9 @@ it('maps worker error to ParseError', async () => {
 });
 it('rejects string src', async () => {
   await expect(csv('x', document.createElement('div'), ctx())).rejects.toBeInstanceOf(ParseError);
+});
+it('maps onmessageerror to ParseError', async () => {
+  const terminate = stub((w) => w.onmessageerror());
+  await expect(csv(new Blob(['x']), document.createElement('div'), ctx())).rejects.toBeInstanceOf(ParseError);
+  expect(terminate).toHaveBeenCalled();
 });
