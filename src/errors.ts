@@ -1,9 +1,13 @@
+// Literal names: class identifiers are renamed by minifiers, so `new.target.name` would yield e.g. 'r'.
 export class ViewerError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = new.target.name;
-  }
+  override name = 'ViewerError';
 }
-export class UnsupportedTypeError extends ViewerError {}
-export class FileTooLargeError extends ViewerError {}
-export class ParseError extends ViewerError {}
+export class UnsupportedTypeError extends ViewerError {
+  override name = 'UnsupportedTypeError';
+}
+export class FileTooLargeError extends ViewerError {
+  override name = 'FileTooLargeError';
+}
+export class ParseError extends ViewerError {
+  override name = 'ParseError';
+}
