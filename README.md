@@ -59,8 +59,8 @@ Not supported: legacy `.doc` / `.xls`, svg (deliberately, see Security), pptx an
 ## Behaviour notes
 
 - **Type detection:** magic bytes first, then MIME, then extension. csv has no signature, so it is decided by extension/MIME. A spoofed extension does not change the detected type.
-- **URLs:** image and video URLs (recognised by extension) are used directly as `src`, so range requests and streaming work and CORS is not needed. Everything else is fetched with `fetch`, so **CORS applies**. The size limit is checked via `Content-Length` and enforced while streaming; an extensionless URL that turns out to be pdf/video continues past the limit.
-- **PDF:** PDF.js with a worker, canvas per visible page, page navigation and zoom. PDFs are range-loaded and exempt from `maxFileSize`.
+- **URLs:** image and video URLs (recognised by extension) are used directly as `src`, so range requests and streaming work and CORS is not needed. Everything else is fetched with `fetch`, so **CORS applies**. The size limit is checked via `Content-Length` and enforced while streaming; an extensionless URL that turns out to be pdf/video continues past the limit. A CORS or network failure surfaces as a `ParseError` carrying the browser's generic network message (e.g. `Failed to fetch`); an HTTP error status as `ParseError('Fetch failed: <status>')`.
+- **PDF:** PDF.js with a worker, canvas per visible page, page navigation and zoom. PDFs are exempt from `maxFileSize`. A PDF URL is fetched whole into memory (CORS applies) and a local `File`/`Blob` is read via `arrayBuffer`, so `maxFileSize` does not protect against huge PDFs.
 - **CSV:** BOM detection (UTF-8/UTF-16), otherwise UTF-8 falling back to Windows-1252 on invalid bytes. Delimiter auto-detected among `,` `;` tab `|`. Parsed in a worker, shown in a virtualized table. Known quirk: PapaParse's guess can fall back to `,` for a tiny two-column file using `;`, tab or `|` with LF line endings and a trailing newline.
 - **xlsx:** parsed in a worker with exceljs; all visible sheets as tabs, hidden sheets omitted, merged cells shown unmerged, formulas never evaluated (stored result shown). Dates display as ISO (`2023-03-15`, with time if present). Numbers use a small format engine: `General`, `0`, `0.00…`, `#,##0`, `#,##0.00…`, `0%`, `0.00%`, optionally with a literal `$ € £ ¥` prefix. **Any other number format shows the raw value.** Caps per sheet: 200,000 rows, 1,000 columns, 5,000,000 cells in total; beyond that the file is rejected with `ParseError('sheet too large')`.
 - **docx:** converted with docx-preview, sanitized, shown in a script-less sandboxed iframe. Fidelity is limited (text, headings, lists, tables, inline images, basic styles). Embedded fonts are not loaded because the iframe CSP has no `font-src`. Hyperlinks are not clickable and external images are dropped.
@@ -75,12 +75,11 @@ Not supported: legacy `.doc` / `.xls`, svg (deliberately, see Security), pptx an
 ## Recommended host CSP
 
 ```
-worker-src 'self' blob:;
-frame-src about:srcdoc;     /* docx iframe */
-img-src 'self' blob: data:;
-media-src 'self' blob:;
-connect-src 'self' https://your-file-host.example;   /* only for fetched URLs */
+worker-src 'self' blob:; frame-src about:srcdoc; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://your-file-host.example
 ```
+
+- `frame-src about:srcdoc` is for the docx iframe.
+- `connect-src` is only needed for fetched URLs (pdf, csv, xlsx, docx); replace the host with yours.
 
 Add the origins of image/video URLs you open to `img-src` / `media-src`. If your bundler serves the workers from another origin, allow it in `worker-src`.
 
@@ -102,6 +101,10 @@ The csv, xlsx and pdf workers are emitted under `dist/assets/` and referenced wi
 
 - View-only: no editing, search, printing or saving.
 - Parsing is whole-file in a worker, not streamed. Memory is bounded by `maxFileSize` plus the xlsx slot cap, but there is no zip-bomb (decompressed size) guard when loading xlsx.
-- Video and PDF are exempt from `maxFileSize`.
+- Video and PDF are exempt from `maxFileSize`; PDF URLs are read fully into memory, uncapped.
 - Limited xlsx number formats and docx fidelity (above); csv delimiter-guess quirk (above).
 - Tables are virtualized vertically only; very wide sheets or huge single cells are not virtualized or truncated.
+
+## Planned / not in v1
+
+- Direct URL loading of PDFs with HTTP range requests (and thus no full download).
