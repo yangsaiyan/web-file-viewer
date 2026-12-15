@@ -1,7 +1,21 @@
-// placeholder: replaced by its renderer task
-import { UnsupportedTypeError } from '../errors';
 import type { Renderer } from '../types';
 
-export default (async () => {
-  throw new UnsupportedTypeError('video renderer not implemented yet');
-}) as Renderer;
+const video: Renderer = async (src, container) => {
+  const url = typeof src === 'string' ? src : URL.createObjectURL(src);
+  const v = document.createElement('video');
+  v.controls = true;
+  v.preload = 'metadata';
+  v.src = url;
+  v.style.cssText = 'max-width:100%;max-height:100%;';
+  container.append(v);
+  let done = false;
+  return {
+    dispose() {
+      if (done) return;
+      done = true;
+      v.remove();
+      if (typeof src !== 'string') URL.revokeObjectURL(url);
+    },
+  };
+};
+export default video;
