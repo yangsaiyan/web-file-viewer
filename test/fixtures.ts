@@ -48,3 +48,6 @@ export const xlsx = () =>
   });
 
 export const zipWithReadme = () => zip({ 'readme.txt': 'hi' });
+export const zipKeyword = () => zip({ 'keyword/a.txt': 'hi' });
+export const zipStoredMention = () =>
+  zipSync({ 'notes.txt': [strToU8('see word/document.xml and xl/workbook.xml'), { level: 0 }] });

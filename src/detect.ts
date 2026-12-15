@@ -23,12 +23,29 @@ export async function detectType(blob: Blob, nameHint?: string): Promise<FileTyp
   if (starts(h, 0x1a, 0x45, 0xdf, 0xa3)) return 'webm';
   if (ascii(h, 0, '%PDF')) return 'pdf';
   if (starts(h, 0x50, 0x4b, 3, 4)) {
-    const s = new TextDecoder('latin1').decode(h);
-    if (s.includes('word/')) return 'docx';
-    if (s.includes('xl/')) return 'xlsx';
+    const kind = zipKind(h);
+    if (kind) return kind;
     throw new UnsupportedTypeError('Unsupported ZIP-based file');
   }
   if (h.length && nameHint && typeFromName(nameHint) === 'csv' && !h.includes(0)) return 'csv';
   if (h.length && !nameHint && !h.includes(0)) return 'csv';
   throw new UnsupportedTypeError('Unsupported or unrecognised file type');
+}
+
+// Walk ZIP local headers (PK\x03\x04; name len @26, extra len @28, name @30) for exact Office entry names.
+function zipKind(h: Uint8Array): 'docx' | 'xlsx' | null {
+  const dv = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const dec = new TextDecoder();
+  let found: 'docx' | 'xlsx' | null = null;
+  for (let p = 0; p + 30 <= h.length; ) {
+    if (!starts(h.subarray(p), 0x50, 0x4b, 3, 4)) { p++; continue; }
+    const n = dv.getUint16(p + 26, true);
+    const name = dec.decode(h.subarray(p + 30, p + 30 + n));
+    if (name === 'word/document.xml') return 'docx';
+    if (name === 'xl/workbook.xml') found = 'xlsx';
+    const size = dv.getUint32(p + 18, true);
+    // sizes unset (data descriptor) -> just resume scanning for the next signature
+    p += 30 + n + dv.getUint16(p + 28, true) + (dv.getUint16(p + 6, true) & 8 ? 0 : size);
+  }
+  return found;
 }

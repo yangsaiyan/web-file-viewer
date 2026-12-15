@@ -24,6 +24,12 @@ describe('detectType', () => {
   it('rejects zip without office parts even if named .docx', async () => {
     await expect(detectType(blob(f.zipWithReadme()), 'x.docx')).rejects.toBeInstanceOf(UnsupportedTypeError);
   });
+  it('rejects zip with only keyword/a.txt named .docx', async () => {
+    await expect(detectType(blob(f.zipKeyword()), 'x.docx')).rejects.toBeInstanceOf(UnsupportedTypeError);
+  });
+  it('rejects zip whose stored content merely mentions office part names', async () => {
+    await expect(detectType(blob(f.zipStoredMention()))).rejects.toBeInstanceOf(UnsupportedTypeError);
+  });
   it('rejects unknown binary named .csv', async () => {
     await expect(detectType(blob(new Uint8Array([1, 2, 0, 3])), 'x.csv')).rejects.toBeInstanceOf(UnsupportedTypeError);
   });
