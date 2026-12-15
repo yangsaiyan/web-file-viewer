@@ -54,3 +54,21 @@ describe('kept', () => {
     expect(s('<a href="#top">t</a>')).toContain('href="#top"');
   });
 });
+
+describe('style breakout via CSS escapes', () => {
+  const payloads = [
+    '<style>p{content:"\\3c/style\\3e\\3cimg src=x onerror=alert(1)\\3e\\3ca href=https://evil.example\\3e click\\3c/a\\3e"}</style>',
+    '<style>p{color:red}\\3c/style\\3e\\3clink rel=dns-prefetch href=//leak.evil.example\\3e</style>',
+  ];
+  for (const [i, h] of payloads.entries())
+    it(`payload ${i}`, () => {
+      const out = s(h);
+      expect(out).not.toMatch(/<img|<a |<link/i);
+      expect(out.match(/<\/style>/gi)?.length).toBe(1);
+    });
+});
+it('only data:image/ survives', () => {
+  expect(s('<img src="data:text/html;base64,AAAA">')).not.toContain('data:');
+  expect(s('<img src="data:image/png;base64,AAAA">')).toContain('data:image/png');
+  expect(s('<style>p{background:url(data:text/html;base64,AAAA)}</style>')).not.toContain('data:');
+});

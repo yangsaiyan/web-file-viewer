@@ -14,7 +14,7 @@ const docx: Renderer = async (src, container, ctx) => {
     if (aborted()) throw aborted();
     // detached: never attached to the host document, so nothing in it can load or run
     const tmp = document.createElement('div');
-    await renderAsync(buf, tmp, tmp, { useBase64URL: true, inWrapper: true });
+    await renderAsync(buf, tmp, tmp, { useBase64URL: true, inWrapper: true, renderAltChunks: false });
     if (aborted()) throw aborted();
     html = sanitizeDocxHtml(tmp.innerHTML);
   } catch (e) {

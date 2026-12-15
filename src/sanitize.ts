@@ -1,4 +1,5 @@
 import createDOMPurify from 'dompurify';
+import { ParseError } from './errors';
 
 // Decode CSS escapes and strip comments so obfuscated forms (u\72l(, url(/**/x)) become visible.
 const normalizeCss = (css: string) =>
@@ -11,24 +12,26 @@ const normalizeCss = (css: string) =>
     .replace(/\\(.)/gs, '$1')
     .replace(/\/\*.*?(\*\/|$)/gs, '');
 
-const BAD = /@import|expression\(|behavior|binding|image-set\(|image\(|cross-fade\(|element\(|src\(|javascript:|vbscript:/;
+const BAD = /<|@import|expression\(|behavior|binding|image-set\(|image\(|cross-fade\(|element\(|src\(|javascript:|vbscript:/;
 
 const badChunk = (chunk: string) => {
   const c = chunk.toLowerCase().replace(/\s+/g, '');
   if (BAD.test(c)) return true;
-  for (const m of c.matchAll(/url\(([^)]*)\)?/g)) if (!/^["']?data:/.test(m[1]!)) return true;
+  for (const m of c.matchAll(/url\(([^)]*)\)?/g)) if (!/^["']?data:image\//.test(m[1]!)) return true;
   return c.includes('url(') && !/url\([^)]*\)/.test(c); // unterminated url(
 };
 
 // Tokenize into statements; quotes and (...) are atomic so `;` inside url(data:...;base64,..) is safe.
 // A statement that is not clearly safe is dropped whole.
 export function cleanCss(css: string): string {
-  return (normalizeCss(css).match(/(?:"[^"]*"?|'[^']*'?|\([^)]*\)?|[^{};"'(])*[{};]?/g) ?? [])
+  const out = (normalizeCss(css).match(/(?:"[^"]*"?|'[^']*'?|\([^)]*\)?|[^{};"'(])*[{};]?/g) ?? [])
     .map((chunk) => {
       if (!badChunk(chunk)) return chunk;
       return chunk.endsWith('{') ? '.x-removed{' : chunk.endsWith('}') ? '}' : '';
     })
     .join('');
+  // defence in depth: never emit a literal `<` (so no `</style` breakout is possible)
+  return out.replace(/</g, '\\3c ');
 }
 
 const ctl = (v: string) => v.replace(/[\u0000- \u007f-\u009f]/g, '').toLowerCase();
@@ -49,13 +52,13 @@ const get = (): Purifier => {
       if (n === 'style') node.setAttribute(name, cleanCss(value));
       else if (n === 'href') {
         if (!ctl(value).startsWith('#')) node.removeAttribute(name);
-      } else if (URL_ATTRS.has(n) && !ctl(value).startsWith('data:')) node.removeAttribute(name);
+      } else if (URL_ATTRS.has(n) && !ctl(value).startsWith('data:image/')) node.removeAttribute(name);
       else if (n === 'target' || n === 'rel') node.removeAttribute(name);
     }
   });
   // Fail closed: some DOM shims (e.g. happy-dom) break DOMPurify and silently pass input through.
   const probe = p.sanitize('<div><p onclick="1">a</p><script>1</script></div>');
-  if (probe !== '<div><p>a</p></div>') throw new Error('DOMPurify does not work in this environment; refusing to render');
+  if (probe !== '<div><p>a</p></div>') throw new ParseError('DOMPurify does not work in this environment; refusing to render');
   return (purify = p);
 };
 
