@@ -143,3 +143,7 @@ The csv, xlsx and pdf workers are emitted under `dist/assets/` and referenced wi
 - Video and PDF are exempt from `maxFileSize`; a local PDF `File`/`Blob`, or a PDF URL from a server without range support, is read fully into memory, uncapped.
 - docx fidelity differs from Word (above). xlsx shows values only: no cell styles, fonts, colours, column widths or conditional formatting.
 - Tables are virtualized vertically only; very wide sheets or huge single cells are not virtualized or truncated.
+
+## License
+
+[MIT](LICENSE)
