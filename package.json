@@ -1,6 +1,6 @@
 {
   "name": "web-file-viewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Framework-agnostic, view-only browser file viewer: images, video, PDF, CSV, XLSX and DOCX from a File, Blob or URL",
   "keywords": [
     "file-viewer",
