@@ -84,6 +84,7 @@ const pdf: Renderer = async (src, container, ctx) => {
   const btn = (label: string, text: string, onClick: () => void) => {
     const b = el('button') as HTMLButtonElement;
     b.type = 'button';
+    b.className = 'wfv-button';
     b.setAttribute('aria-label', label);
     b.textContent = text;
     b.onclick = onClick;
@@ -92,15 +93,19 @@ const pdf: Renderer = async (src, container, ctx) => {
 
   const root = el('div');
   const scroller = el('div');
+  root.className = 'wfv-pdf';
+  scroller.className = 'wfv-scroller';
   scroller.style.cssText = 'overflow:auto;max-height:80vh;text-align:center';
   dragPan(scroller);
   const input = el('input') as HTMLInputElement;
   input.type = 'number';
+  input.className = 'wfv-page-input';
   input.min = '1';
   input.max = String(total);
   input.value = '1';
   input.setAttribute('aria-label', 'Page number');
   const totalLabel = el('span');
+  totalLabel.className = 'wfv-page-total';
   totalLabel.textContent = ` / ${total}`;
 
   const slots: Slot[] = [];
@@ -112,6 +117,7 @@ const pdf: Renderer = async (src, container, ctx) => {
   };
   for (let i = 0; i < total; i++) {
     const h = el('div');
+    h.className = 'wfv-page';
     h.dataset.page = String(i + 1);
     h.style.cssText = 'position:relative;margin:8px auto;background:#fff';
     holders.push(h);
@@ -225,6 +231,7 @@ const pdf: Renderer = async (src, container, ctx) => {
   input.onchange = () => go(Number(input.value));
 
   const bar = el('div');
+  bar.className = 'wfv-toolbar';
   bar.append(
     btn('Previous page', '‹', () => go(current - 1)),
     input,

@@ -5,6 +5,7 @@ import { createVirtualTable } from './table';
 const csv: Renderer = async (src, container, ctx) => {
   if (typeof src === 'string') throw new ParseError('csv renderer expects a Blob');
   const loading = document.createElement('div');
+  loading.className = 'wfv-loading';
   loading.textContent = 'Loading…';
   container.append(loading);
   let worker: Worker | undefined;

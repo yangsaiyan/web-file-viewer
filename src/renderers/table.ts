@@ -10,6 +10,8 @@ export function createVirtualTable(container: HTMLElement, rows: string[][], mer
   const scroller = document.createElement('div');
   scroller.style.cssText = 'overflow:auto;height:100%;max-height:80vh;position:relative;';
   const table = document.createElement('table');
+  scroller.className = 'wfv-table-scroller';
+  table.className = 'wfv-table';
   table.style.cssText = 'border-collapse:collapse;table-layout:auto;';
   const tbody = document.createElement('tbody');
   table.append(tbody);
@@ -44,12 +46,14 @@ export function createVirtualTable(container: HTMLElement, rows: string[][], mer
     frag.append(spacer(start * ROW_H));
     for (let i = start; i < end; i++) {
       const tr = document.createElement('tr');
+      tr.className = 'wfv-row';
       tr.style.height = `${ROW_H}px`;
       for (let c = 0; c < cols; c++) {
         const k = (i - start) * cols + c;
         const a = anchors.get(k);
         if (!a && covered.has(k)) continue;
         const td = document.createElement('td');
+        td.className = 'wfv-cell';
         td.style.cssText = 'white-space:nowrap;padding:0 8px;border:1px solid #ddd;';
         if (a) {
           // sticky so a tall merge's text stays in view while scrolling through it

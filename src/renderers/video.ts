@@ -6,6 +6,7 @@ const NETWORK_IDLE = 1; // HTMLMediaElement.NETWORK_IDLE (undefined in happy-dom
 const video: Renderer = async (src, container, ctx) => {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   const v = document.createElement('video');
+  v.className = 'wfv-video';
   v.controls = true;
   v.preload = 'metadata';
   // Data Saver / iOS Low Data Mode skip preload: 'suspend' while idle means "ready, waiting for play".

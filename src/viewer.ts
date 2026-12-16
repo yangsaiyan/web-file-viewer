@@ -63,6 +63,7 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
           me.dispose = undefined;
           // inline error state; the next open()/destroy() removes it
           const alert = document.createElement('div');
+          alert.className = 'wfv-error';
           alert.setAttribute('role', 'alert');
           alert.textContent = err.message;
           el.replaceChildren(alert);

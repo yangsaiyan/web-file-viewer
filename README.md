@@ -87,6 +87,30 @@ Not supported: legacy `.doc` / `.xls`, svg (deliberately, see Security), pptx an
 
 Zoomed images and PDF pages can be panned by dragging with the mouse (touch scrolls natively). PDF text stays selectable: drag from a blank part of the page to pan.
 
+## Styling
+
+The viewer ships no stylesheet. Style it with these class names, which are stable:
+
+| Class | Element |
+|---|---|
+| `wfv-image`, `wfv-pdf`, `wfv-xlsx`, `wfv-video`, `wfv-docx` | outer element per file type (`wfv-video` is the `<video>`, `wfv-docx` the `<iframe>`) |
+| `wfv-toolbar`, `wfv-button` | image and PDF toolbar and its buttons |
+| `wfv-page-input`, `wfv-page-total` | PDF page number box and total |
+| `wfv-scroller`, `wfv-page` | PDF scroll area and each page |
+| `wfv-tabs`, `wfv-tab` | sheet tabs (the current one has `aria-selected="true"`) |
+| `wfv-table-scroller`, `wfv-table`, `wfv-row`, `wfv-cell` | CSV and Excel table |
+| `wfv-loading`, `wfv-empty`, `wfv-error` | messages |
+
+Layout and some looks (cell borders and padding, page background, frame height) are inline styles, so overriding those needs `!important`:
+
+```css
+.wfv-button { padding: 4px 10px; border-radius: 6px; }
+.wfv-cell { border-color: #444 !important; }
+.wfv-docx { height: 100% !important; }
+```
+
+Word document contents are inside a sandboxed iframe and cannot be styled from your page.
+
 ## Recommended host CSP
 
 ```

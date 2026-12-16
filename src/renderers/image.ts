@@ -10,6 +10,8 @@ const image: Renderer = async (src, container, ctx) => {
   const bar = document.createElement('div');
   const img = document.createElement('img');
   img.src = url;
+  wrap.className = 'wfv-image';
+  bar.className = 'wfv-toolbar';
   img.alt = 'Image preview';
   wrap.style.cssText = 'overflow:auto;max-width:100%;max-height:80vh;';
   bar.style.cssText = 'position:sticky;top:0;left:0;'; // zoom buttons stay put while panning
@@ -18,6 +20,7 @@ const image: Renderer = async (src, container, ctx) => {
   const zoom = (label: string, text: string, f: number) => {
     const b = document.createElement('button');
     b.type = 'button';
+    b.className = 'wfv-button';
     b.textContent = text;
     b.setAttribute('aria-label', label);
     b.onclick = () => {

@@ -6,6 +6,7 @@ import { createVirtualTable } from './table';
 const xlsx: Renderer = async (src, container, ctx) => {
   if (typeof src === 'string') throw new ParseError('xlsx renderer expects a Blob');
   const loading = document.createElement('div');
+  loading.className = 'wfv-loading';
   loading.textContent = 'Loading…';
   container.append(loading);
   let worker: Worker | undefined;
@@ -44,18 +45,22 @@ const xlsx: Renderer = async (src, container, ctx) => {
   }
 
   root = document.createElement('div');
+  root.className = 'wfv-xlsx';
   container.append(root);
   if (!sheets.length) {
+    root.classList.add('wfv-empty');
     root.textContent = 'No visible sheets';
     return { dispose, info: { sheets: [] } };
   }
   const tabs = document.createElement('div');
+  tabs.className = 'wfv-tabs';
   tabs.setAttribute('role', 'tablist');
   const body = document.createElement('div');
   root.append(tabs, body);
   const buttons = sheets.map((s, i) => {
     const b = document.createElement('button');
     b.type = 'button';
+    b.className = 'wfv-tab';
     b.setAttribute('role', 'tab');
     b.textContent = s.name;
     b.onclick = () => show(i);
