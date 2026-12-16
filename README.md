@@ -88,10 +88,11 @@ Not supported: legacy `.doc` / `.xls`, svg (deliberately, see Security), pptx an
 ## Recommended host CSP
 
 ```
-worker-src 'self' blob:; frame-src about:srcdoc; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://your-file-host.example
+worker-src 'self' blob:; frame-src about:srcdoc; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://your-file-host.example
 ```
 
 - `frame-src about:srcdoc` is for the docx iframe.
+- **Word previews also need your page to allow `style-src 'unsafe-inline'`, `img-src data:` and `font-src data:`** (the last only with `docxEmbeddedFonts`). A `srcdoc` iframe inherits the embedding page's CSP on top of its own, so without these the document shows unstyled, or without its images or embedded fonts. No error is reported. If your page cannot allow inline styles, do not use this viewer for docx.
 - `connect-src` is only needed for fetched URLs (pdf, csv, xlsx, docx) and the PDF.js resource folders (`'self'` when served with your app); replace the host with yours.
 
 Add the origins of image/video URLs you open to `img-src` / `media-src`. If your bundler serves the workers from another origin, allow it in `worker-src`.
