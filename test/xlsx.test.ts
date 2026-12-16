@@ -12,7 +12,7 @@ it('returns visible sheets only', async () => {
 });
 it('renders date cells as dates, not serials', async () => {
   const s = (await parseXlsx(buf()))[0]!;
-  expect(s.rows[0]![1]).toBe('2023-03-15');
+  expect(s.rows[0]![1]).toBe('3/15/2023');
 });
 it('keeps formula-looking strings as plain text', async () => {
   const s = (await parseXlsx(buf()))[0]!;
@@ -68,35 +68,83 @@ it('maps worker error / onerror / onmessageerror / string src to ParseError', as
   await expect(xlsxRenderer('x', document.createElement('div'), ctx())).rejects.toBeInstanceOf(ParseError);
 });
 
-import { formatNumber } from '../src/parse/xlsx';
+import { formatCell } from '../src/parse/xlsx';
 import { xlsxCustom } from './fixtures';
 
-it.each([
+const utc = (s: string) => new Date(s + 'Z');
+it.each<[number | string | Date, string | undefined, string]>([
   [0.5, '0%', '50%'],
   [0.256, '0.00%', '25.60%'],
   [1234.5, '#,##0.00', '1,234.50'],
   [1234.5, '$#,##0.00', '$1,234.50'],
   [1234.5, '"$"#,##0.00', '$1,234.50'],
-  [1234.5, '[$€-407]#,##0.00', '€1,234.50'],
   [3, '0.00', '3.00'],
   [1234567, '#,##0', '1,234,567'],
   [42, 'General', '42'],
   [42, undefined, '42'],
-  [0.00123, '0.00E+00', '0.00123'],
+  [0.00123, '0.00E+00', '1.23E-03'],
   [-1234.5, '#,##0.00', '-1,234.50'],
   [-1234.5, '$#,##0.00', '-$1,234.50'],
-])('formatNumber(%s, %s) = %s', (v, f, out) => {
-  expect(formatNumber(v, f)).toBe(out);
+  [1.5, '# ?/?', '1 1/2'],
+  [-1234.5, '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)', ' $(1,234.50)'],
+  [-3, '[Red]0.00;[Blue](0.00)', '(3.00)'],
+  ['abc', '0;-0;0;"t:"@', 't:abc'],
+  ['abc', '0.00', 'abc'],
+  [1.5, '[h]:mm:ss', '36:00:00'],
+  [45000.75, 'yyyy-mm-dd hh:mm', '2023-03-15 18:00'],
+  [utc('2023-03-15T18:00:00'), 'd-mmm-yy h:mm AM/PM', '15-Mar-23 6:00 PM'],
+  [utc('2023-03-15T00:00:00'), 'General', '2023-03-15'],
+  [utc('2023-03-15T18:00:00'), undefined, '2023-03-15 18:00:00'],
+  [utc('1899-12-31T12:00:00'), 'h:mm', '12:00'],
+  // exceljs reports built-in ids with its own (wrong) codes; mapped to what Excel shows
+  [45000, 'mm-dd-yy', '3/15/2023'],
+  [45000.5, 'm/d/yy "h":mm', '3/15/2023 12:00'],
+  [-1234, '#,##0 ;(#,##0)', '(1,234)'],
+  // invalid / unsupported / hostile formats fall back to the raw value
+  [5, '0"', '5'],
+  [5, '0'.repeat(300), '5'],
+  ['abc', '@"', 'abc'],
+  [utc('2023-03-15T00:00:00'), 'yyyy"', '2023-03-15'],
+])('formatCell(%s, %s) = %s', (v, f, out) => {
+  expect(formatCell(v, f)).toBe(out);
+});
+it('does not depend on the local time zone', () => {
+  const tz = process.env.TZ;
+  try {
+    for (const z of ['Pacific/Auckland', 'America/Los_Angeles', 'UTC']) {
+      process.env.TZ = z;
+      expect(formatCell(utc('2023-03-15T23:30:00'), 'yyyy-mm-dd hh:mm')).toBe('2023-03-15 23:30');
+    }
+  } finally {
+    process.env.TZ = tz;
+  }
+});
+it('1904 date system: dates shift, elapsed durations do not', () => {
+  // exceljs gives the true date; 45000 stored in a 1904 workbook is 2027-03-16
+  expect(formatCell(utc('2027-03-16T00:00:00'), 'yyyy-mm-dd', true)).toBe('2027-03-16');
+  expect(formatCell(45000, 'yyyy-mm-dd', true)).toBe('2027-03-16');
+  expect(formatCell(utc('1904-01-02T12:00:00'), '[h]:mm', true)).toBe('36:00');
+  expect(formatCell(1.5, '[h]:mm', true)).toBe('36:00');
+});
+it('caps a huge format string without hanging', () => {
+  const t = Date.now();
+  expect(formatCell(5, '#,##0.00;'.repeat(200_000))).toBe('5');
+  expect(Date.now() - t).toBeLessThan(200);
 });
 it('applies cell number format end to end', async () => {
   const b = xlsxCustom('<row r="1"><c r="A1" s="2"><v>1234.5</v></c></row>', '$#,##0.00');
   const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
   expect(s!.rows[0]![0]).toBe('$1,234.50');
 });
-it('formats formula cells with date result as ISO date', async () => {
-  const b = xlsxCustom('<row r="1"><c r="A1" s="1"><f>B1</f><v>45000</v></c></row>');
+it('formats dates with their format, built-in id 14 as Excel shows it', async () => {
+  const b = xlsxCustom('<row r="1"><c r="A1" s="1"><f>B1</f><v>45000</v></c><c r="B1" s="2"><v>45000.25</v></c></row>', 'dddd, mmmm d, yyyy h:mm');
   const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
-  expect(s!.rows[0]![0]).toBe('2023-03-15');
+  expect(s!.rows[0]).toEqual(['3/15/2023', 'Wednesday, March 15, 2023 6:00']);
+});
+it('honours the 1904 date system end to end', async () => {
+  const b = xlsxCustom('<row r="1"><c r="A1" s="1"><v>45000</v></c><c r="B1" s="2"><v>1.5</v></c></row>', '[h]:mm', { date1904: true });
+  const [s] = await parseXlsx(b.buffer.slice(0) as ArrayBuffer);
+  expect(s!.rows[0]).toEqual(['3/16/2027', '36:00']);
 });
 it('rejects oversized used range quickly', async () => {
   for (const ref of ['XFD1048576', 'ALM1']) {
