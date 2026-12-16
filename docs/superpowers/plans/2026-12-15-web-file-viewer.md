@@ -106,7 +106,7 @@ Worker: receives `{ buf }`, posts `{ rows } | { error }`; `csv.ts` renderer spaw
 
 **Interfaces — Consumes:** `createVirtualTable`. **Produces:**
 ```ts
-export function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows: string[][] }[]>; // visible sheets only; formatted values (dates/numbers as Excel displays); merged cells left unmerged
+export function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows: string[][]; merges: [number, number, number, number][] }[]>; // visible sheets only; formatted values (dates/numbers as Excel displays); merges zero-based inclusive [top, left, bottom, right]
 ```
 Renderer: sheet tabs (buttons) switch the table; `info.sheets` = tab names; same worker pattern as Task 4; corrupt input → `ParseError`.
 

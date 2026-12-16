@@ -174,3 +174,44 @@ it('rejects when summed per-row widths exceed the slot cap', async () => {
   const rows = Array.from({ length: 5001 }, (_, i) => `<row r="${i + 1}"><c r="ALL${i + 1}" t="inlineStr"><is><t>x</t></is></c></row>`).join('');
   await expect(parseXlsx(xlsxCustom(rows).buffer.slice(0) as ArrayBuffer)).rejects.toThrow('sheet too large');
 });
+
+const mc = (...refs: string[]) => ({ after: `<mergeCells count="${refs.length}">${refs.map((r) => `<mergeCell ref="${r}"/>`).join('')}</mergeCells>` });
+const parseMerged = async (rows: string, ...refs: string[]) =>
+  (await parseXlsx(xlsxCustom(rows, 'General', mc(...refs)).buffer.slice(0) as ArrayBuffer))[0]!;
+const grid = (r: number, c: number) =>
+  Array.from({ length: r }, (_, i) => `<row r="${i + 1}">${Array.from({ length: c }, (_, j) => `<c r="${String.fromCharCode(65 + j)}${i + 1}"><v>${i}</v></c>`).join('')}</row>`).join('');
+
+it('parses merges as zero-based inclusive [top, left, bottom, right]', async () => {
+  const s = await parseMerged(grid(5, 3), 'A1:C1', 'B3:B5');
+  expect(s.merges).toEqual([[0, 0, 0, 2], [2, 1, 4, 1]]);
+  expect((await parseMerged(grid(1, 1))).merges).toEqual([]);
+});
+it('ignores invalid, single-cell, overlapping and out-of-grid merges; clips the rest to the grid', async () => {
+  const s = await parseMerged(grid(5, 3), 'foo', 'A1', 'A0:B2', 'AAAA1:B2', 'B2:A1', 'A2:B3', 'C1:C1', 'A10:B12', 'D1:E2', 'C4:Z99');
+  // B2:A1 normalised to A1:B2; A2:B3 overlaps it; C4:Z99 clipped to C4:C5
+  expect(s.merges).toEqual([[0, 0, 1, 1], [3, 2, 4, 2]]);
+});
+it('a huge merge does not make exceljs materialize every cell', async () => {
+  for (const ref of ['A1:ALL200000', 'A1:XFD1048576']) {
+    const t = Date.now();
+    const s = await parseMerged('<row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="B3"><v>2</v></c></row>', ref);
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(s.merges).toEqual([[0, 0, 2, 1]]);
+    expect(s.rows).toEqual([['1'], [], ['', '2']]);
+  }
+});
+it('caps the number of merges and stays fast with overlapping hostile merges', async () => {
+  const refs = Array.from({ length: 30_000 }, (_, i) => `A${2 * i + 1}:B${2 * i + 1}`);
+  const t = Date.now();
+  const s = await parseMerged(`<row r="60000"><c r="B60000"><v>1</v></c></row>`, ...refs);
+  expect(s.merges.length).toBe(10_000);
+  const o = await parseMerged(grid(3, 3), ...Array.from({ length: 30_000 }, () => 'A1:C3'));
+  expect(o.merges).toEqual([[0, 0, 2, 2]]);
+  expect(Date.now() - t).toBeLessThan(3000);
+});
+it('renderer passes merges to the table', async () => {
+  stub((w) => w.onmessage({ data: { sheets: [{ name: 'A', rows: [['T'], ['a', 'b']], merges: [[0, 0, 0, 1]] }] } }));
+  const c = document.createElement('div');
+  await xlsxRenderer(new Blob(['x']), c, ctx());
+  expect([...c.querySelectorAll('td')].find((td) => td.textContent === 'T')!.colSpan).toBe(2);
+});

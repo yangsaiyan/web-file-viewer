@@ -2,6 +2,7 @@
 import ExcelJS from 'exceljs';
 import { format, getFormatFromId, isDateFormat } from 'numfmt';
 import { ParseError } from '../errors';
+import type { Merge } from '../renderers/table';
 
 // exceljs drops the numFmtId and reports these built-ins with codes that differ from what Excel shows (ids 14, 22, 37-40, 47).
 // ponytail: a custom format spelled exactly like one of these is remapped too; exceljs gives no way to tell them apart.
@@ -42,8 +43,43 @@ const MAX_ROWS = 200_000;
 const MAX_COLS = 1_000;
 const MAX_SLOTS = 5_000_000; // sum of per-row last columns, checked before allocating
 
-export async function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows: string[][] }[]> {
+export type Sheet = { name: string; rows: string[][]; merges: Merge[] };
+
+const MAX_MERGES = 10_000; // only the first 10,000 declared merges are considered
+const REF = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6}):\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/;
+const colNo = (s: string) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+
+// Hostile-file safe: invalid refs, single cells, merges outside the grid and ones overlapping an earlier merge are
+// ignored; the rest are clipped to the grid (rows x widest row), so a merge never covers more than the parsed data.
+function toMerges(refs: unknown, nRows: number, nCols: number): Merge[] {
+  const out: Merge[] = [];
+  for (const ref of Array.isArray(refs) ? refs.slice(0, MAX_MERGES) : []) {
+    const m = typeof ref === 'string' ? REF.exec(ref) : null;
+    if (!m) continue;
+    const [r1, c1, r2, c2] = [+m[2]! - 1, colNo(m[1]!) - 1, +m[4]! - 1, colNo(m[3]!) - 1];
+    const t = Math.min(r1, r2), l = Math.min(c1, c2);
+    const b = Math.min(Math.max(r1, r2), nRows - 1), r = Math.min(Math.max(c1, c2), nCols - 1);
+    if (t > b || l > r || (t === b && l === r)) continue;
+    // ponytail: O(n^2) overlap check, bounded by MAX_MERGES (~50M comparisons worst case); use an interval tree if the cap grows.
+    if (out.some(([T, L, B, R]) => t <= B && T <= b && l <= R && L <= r)) continue;
+    out.push([t, l, b, r]);
+  }
+  return out;
+}
+
+type WsProto = { _parseMergeCells(model: { mergeCells?: unknown }): void };
+// exceljs applies merges on load by creating every cell in each range (A1:XFD1048576 runs out of memory) and throws
+// on overlapping merges. Keep the raw refs instead; we validate and clip them ourselves.
+function keepRawMerges() {
+  const proto = Object.getPrototypeOf(new ExcelJS.Workbook().addWorksheet('x')) as WsProto;
+  proto._parseMergeCells = function (this: { rawMerges?: unknown }, model) {
+    this.rawMerges = model.mergeCells;
+  };
+}
+
+export async function parseXlsx(buf: ArrayBuffer): Promise<Sheet[]> {
   try {
+    keepRawMerges();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf);
     const date1904 = !!wb.properties.date1904;
@@ -70,7 +106,9 @@ export async function parseXlsx(buf: ArrayBuffer): Promise<{ name: string; rows:
         // ragged rows: each padded only to its own last column; gap rows are []
         const rows: string[][] = Array.from({ length: maxR }, (_, i) => Array<string>(last.get(i + 1) ?? 0).fill(''));
         for (const [r, c, t] of cells) rows[r - 1]![c - 1] = t;
-        return { name: ws.name, rows };
+        let cols = 0;
+        for (const c of last.values()) cols = Math.max(cols, c);
+        return { name: ws.name, rows, merges: toMerges((ws as { rawMerges?: unknown }).rawMerges, maxR, cols) };
       });
   } catch (e) {
     throw e instanceof ParseError ? e : new ParseError('failed to parse xlsx', { cause: e });

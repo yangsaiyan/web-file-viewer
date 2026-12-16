@@ -1,8 +1,7 @@
 import { ParseError } from '../errors';
 import type { Renderer } from '../types';
+import type { Sheet } from '../parse/xlsx';
 import { createVirtualTable } from './table';
-
-type Sheet = { name: string; rows: string[][] };
 
 const xlsx: Renderer = async (src, container, ctx) => {
   if (typeof src === 'string') throw new ParseError('xlsx renderer expects a Blob');
@@ -66,7 +65,7 @@ const xlsx: Renderer = async (src, container, ctx) => {
   const show = (i: number) => {
     table?.dispose();
     buttons.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
-    table = createVirtualTable(body, sheets[i]!.rows);
+    table = createVirtualTable(body, sheets[i]!.rows, sheets[i]!.merges);
   };
   show(0);
   return { dispose, info: { sheets: sheets.map((s) => s.name) } };
