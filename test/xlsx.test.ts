@@ -215,3 +215,22 @@ it('renderer passes merges to the table', async () => {
   await xlsxRenderer(new Blob(['x']), c, ctx());
   expect([...c.querySelectorAll('td')].find((td) => td.textContent === 'T')!.colSpan).toBe(2);
 });
+
+it('text format with many @ does not blow up a long string', () => {
+  const big = 'x'.repeat(1_000_000);
+  const t = Date.now();
+  expect(formatCell(big, '@'.repeat(255)) === big).toBe(true);
+  expect(formatCell('ab', '@@@')).toBe('ababab');
+  expect(formatCell('x'.repeat(20_000), '@@').length).toBe(20_000); // 40,000 > 32,767
+  expect(Date.now() - t).toBeLessThan(500);
+});
+it('a shared string referenced by many cells hits the workbook output budget', async () => {
+  const cells = Array.from({ length: 51 }, (_, i) => `<c r="A${i + 1}" t="s"><v>0</v></c>`);
+  const rows = cells.map((c, i) => `<row r="${i + 1}">${c}</row>`).join('');
+  const b = xlsxCustom(rows, 'General', { shared: ['x'.repeat(1_000_000)] });
+  await expect(parseXlsx(b.buffer.slice(0) as ArrayBuffer)).rejects.toThrow('sheet too large');
+});
+it('shared strings in the fixture parse', async () => {
+  const [s] = await parseXlsx(xlsxCustom('<row r="1"><c r="A1" t="s"><v>0</v></c></row>', 'General', { shared: ['hey'] }).buffer.slice(0) as ArrayBuffer);
+  expect(s!.rows).toEqual([['hey']]);
+});

@@ -8,6 +8,7 @@ import type { Merge } from '../renderers/table';
 // ponytail: a custom format spelled exactly like one of these is remapped too; exceljs gives no way to tell them apart.
 const BUILTIN: Record<string, number> = { 'mm-dd-yy': 14, 'm/d/yy "h":mm': 22, '#,##0 ;(#,##0)': 37, '#,##0 ;[Red](#,##0)': 38, '#,##0.00 ;(#,##0.00)': 39, '#,##0.00 ;[Red](#,##0.00)': 40, 'mmss.0': 47 };
 const MAX_FMT = 255; // Excel's own limit on format code length; longer codes show the raw value
+const MAX_CELL = 32_767; // Excel's cell text limit: a formatted value longer than this (and than the raw value) shows raw
 const DAY = 86_400_000;
 const isoDate = (v: Date) => {
   const d = v.toISOString();
@@ -19,12 +20,16 @@ export function formatCell(value: number | string | Date, numFmt?: string, date1
   const raw = value instanceof Date ? isoDate(value) : String(value);
   if (!numFmt || numFmt === 'General' || numFmt.length > MAX_FMT) return raw;
   const fmt = BUILTIN[numFmt] !== undefined ? getFormatFromId(BUILTIN[numFmt]!) : numFmt;
+  const limit = Math.max(raw.length, MAX_CELL);
+  // each `@` repeats a text value: skip formatting when the output would exceed the limit anyway
+  if (typeof value === 'string' && raw.length * (fmt.split('@').length - 1) > limit) return raw;
   try {
     let v = value;
     if (v instanceof Date) v = v.getTime() / DAY + 25569 - (date1904 ? 1462 : 0); // exceljs UTC Date back to the stored serial
     // numfmt only knows the 1900 system: shift 1904 dates, but not elapsed durations ([h], [mm], [ss])
     if (typeof v === 'number' && date1904 && isDateFormat(fmt) && !/\[(h+|m+|s+)\]/i.test(fmt)) v += 1462;
-    return format(fmt, v);
+    const out = format(fmt, v);
+    return out.length > limit ? raw : out;
   } catch {
     return raw;
   }
@@ -42,6 +47,9 @@ function show(cell: ExcelJS.Cell, date1904: boolean): string {
 const MAX_ROWS = 200_000;
 const MAX_COLS = 1_000;
 const MAX_SLOTS = 5_000_000; // sum of per-row last columns, checked before allocating
+// ponytail: total output chars per workbook (one shared string shown in many cells counts each time); 50M chars is
+// ~100 MB of UTF-16 at worst. Upgrade path: virtualised/streamed rows instead of whole-workbook string arrays.
+const MAX_CHARS = 50_000_000;
 
 export type Sheet = { name: string; rows: string[][]; merges: Merge[] };
 
@@ -83,6 +91,7 @@ export async function parseXlsx(buf: ArrayBuffer): Promise<Sheet[]> {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf);
     const date1904 = !!wb.properties.date1904;
+    let chars = 0;
     return wb.worksheets
       .filter((ws) => ws.state === 'visible')
       .map((ws) => {
@@ -93,7 +102,9 @@ export async function parseXlsx(buf: ArrayBuffer): Promise<Sheet[]> {
         ws.eachRow((row, r) => {
           row.eachCell((cell, c) => {
             if (r > MAX_ROWS || c > MAX_COLS) throw new ParseError('sheet too large');
-            cells.push([r, c, show(cell, date1904)]);
+            const t = show(cell, date1904);
+            if ((chars += t.length) > MAX_CHARS) throw new ParseError('sheet too large');
+            cells.push([r, c, t]);
             const prev = last.get(r) ?? 0;
             if (c > prev) {
               slots += c - prev;
