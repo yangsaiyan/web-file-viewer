@@ -176,6 +176,34 @@ it('abort during load (after getPage) rejects, destroys once, leaves no DOM', as
   expect(destroy).toHaveBeenCalledTimes(1);
   expect(host.children.length).toBe(0);
 });
+it('abort while a URL pdf is still loading destroys the task once (cancels the download)', async () => {
+  const c = new AbortController();
+  getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy }); // pdf.js never settles after destroy
+  const p = run('https://x/y.pdf', ctx({}, c.signal)).catch((x) => x);
+  await flush();
+  c.abort();
+  const e = await p;
+  expect(e).toBeInstanceOf(ParseError);
+  expect(e.message).toBe('aborted');
+  expect(destroy).toHaveBeenCalledTimes(1);
+});
+it('a destroy rejection on abort is swallowed; abort after load does not destroy', async () => {
+  const c = new AbortController();
+  const failing = vi.fn(() => Promise.reject(new Error('x')));
+  getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy: failing });
+  const p = run('https://x/y.pdf', ctx({}, c.signal)).catch((x) => x);
+  await flush();
+  c.abort();
+  expect((await p).message).toBe('aborted');
+  expect(failing).toHaveBeenCalledTimes(1);
+  getDocument.mockReturnValue({ promise: Promise.resolve(doc), destroy });
+  const c2 = new AbortController();
+  const r = await run('https://x/y.pdf', ctx({}, c2.signal));
+  c2.abort();
+  expect(destroy).not.toHaveBeenCalled();
+  r.dispose();
+  expect(destroy).toHaveBeenCalledTimes(1);
+});
 it('current page is independent of the render window', async () => {
   const r = await run(blob());
   fire(pageIo(), 1, true, 1);

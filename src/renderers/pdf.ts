@@ -44,20 +44,36 @@ const pdf: Renderer = async (src, container, ctx) => {
   let task: ReturnType<typeof getDocument> | undefined;
   let doc: PDFDocumentProxy;
   let base: { width: number; height: number };
+  let killed = false;
+  const kill = () => {
+    if (killed || !task) return;
+    killed = true;
+    task.destroy().catch(() => {});
+  };
+  // Abort destroys the task right away (cancelling a URL download); pdf.js may then never settle task.promise,
+  // so every load step races the abort.
+  let onAbort = () => {};
   try {
     const data = typeof src === 'string' ? undefined : new Uint8Array(await src.arrayBuffer());
     if (aborted()) throw aborted();
     task = getDocument(data ? { ...params, data } : fromUrl(src as string));
-    doc = await task.promise;
+    const abortP = new Promise<never>((_, reject) => {
+      onAbort = () => (kill(), reject(new ParseError('aborted')));
+      ctx.signal.addEventListener('abort', onAbort, { once: true });
+    });
+    abortP.catch(() => {});
     if (aborted()) throw aborted();
-    const p = await doc.getPage(1);
+    doc = await Promise.race([task.promise, abortP]);
+    const p = await Promise.race([doc.getPage(1), abortP]);
     if (aborted()) throw aborted();
     base = p.getViewport({ scale: 1 });
   } catch (e) {
-    task?.destroy();
+    kill();
     if (e instanceof ParseError) throw e;
     const name = (e as { name?: string } | null)?.name;
     throw new ParseError(name === 'PasswordException' ? 'pdf is password protected' : 'failed to open pdf', { cause: e });
+  } finally {
+    ctx.signal.removeEventListener('abort', onAbort);
   }
 
   const total = doc.numPages;

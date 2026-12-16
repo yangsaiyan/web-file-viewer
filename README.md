@@ -50,7 +50,7 @@ An exception thrown by `onLoad` or `onError` does not change the outcome of `ope
 
 ### `open(source, options?)`
 
-`source` is `File | Blob | string`. Returns a promise that resolves when rendered and rejects with a typed error (and also calls `onError` once). A second `open` aborts the first; an aborted or destroyed open is not reported as an error and renders nothing. Aborting while a PDF is loading or a docx is being converted lets that background work finish, but its output is discarded.
+`source` is `File | Blob | string`. Returns a promise that resolves when rendered and rejects with a typed error (and also calls `onError` once). A second `open` aborts the first; an aborted or destroyed open is not reported as an error and renders nothing. Aborting while a PDF is loading destroys the PDF.js loading task (cancelling a URL download); aborting while a docx is being converted lets that background work finish, but its output is discarded.
 
 On failure the container shows an inline error state, a `<div role="alert">` holding the error message (set as text), until the next `open` or `destroy`.
 
