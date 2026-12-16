@@ -49,6 +49,17 @@ describe('createViewer', () => {
     expect(container.textContent).toBe('second');
   });
 
+  it('url pdf: renderer gets the url plus headers/credentials; size is 0', async () => {
+    let got: unknown;
+    const container = document.createElement('div');
+    const onLoad = vi.fn();
+    const render: Renderer = async (s, _el, ctx) => { got = { s, h: ctx.headers, c: ctx.credentials }; return { dispose() {}, info: { pages: 3 } }; };
+    const v = createViewer(container, { onLoad }, { pdf: async () => ({ default: render }) });
+    await v.open('https://x/a.pdf', { headers: { A: '1' }, credentials: 'include' });
+    expect(got).toEqual({ s: 'https://x/a.pdf', h: { A: '1' }, c: 'include' });
+    expect(onLoad).toHaveBeenCalledWith({ type: 'pdf', size: 0, pages: 3 });
+  });
+
   it('rejects and calls onError once', async () => {
     const { v, onError } = setup(async () => { throw new ParseError('bad'); });
     await expect(v.open(img())).rejects.toBeInstanceOf(ParseError);

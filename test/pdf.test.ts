@@ -57,7 +57,7 @@ const mkPage = () => {
 };
 const doc = { numPages: 5, getPage: vi.fn(async () => mkPage()) };
 const ctx = (o = {}, signal = new AbortController().signal) => ({ signal, options: o });
-const run = (src: Blob | string, c = ctx()) => pdf(src, document.body.appendChild(document.createElement('div')), c);
+const run = (src: Blob | string, c: Parameters<typeof pdf>[2] = ctx()) => pdf(src, document.body.appendChild(document.createElement('div')), c);
 const blob = () => new Blob(['x']);
 const click = (label: string) => (document.querySelector(`[aria-label="${label}"]`) as HTMLElement).click();
 const pageInput = () => document.querySelector('[aria-label="Page number"]') as HTMLInputElement;
@@ -122,18 +122,34 @@ it('url -> {url}, blob -> {data}, eval off', async () => {
   expect(a.data).toBeInstanceOf(Uint8Array);
   expect(a.isEvalSupported).toBe(false);
 });
-it('resource folder options are passed to getDocument only when provided', async () => {
+it('resource folders default to the shipped copies; options win', async () => {
   (await run(blob())).dispose();
   const a = getDocument.mock.calls[0]![0];
-  for (const k of ['cMapUrl', 'cMapPacked', 'standardFontDataUrl', 'wasmUrl']) expect(k in a).toBe(false);
+  expect(a.cMapPacked).toBe(true);
+  for (const [k, dir] of [['cMapUrl', 'cmaps/'], ['standardFontDataUrl', 'standard_fonts/'], ['wasmUrl', 'wasm/']] as const) {
+    expect(a[k]).toMatch(new RegExp(`^[a-z]+:.*/${dir}$`));
+  }
   (await run(blob(), ctx({ pdfCMapUrl: '/pdf/cmaps/', pdfStandardFontDataUrl: '/pdf/fonts/', pdfWasmUrl: '/pdf/wasm/' }))).dispose();
   expect(getDocument.mock.calls[1]![0]).toMatchObject({
     cMapUrl: '/pdf/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdf/fonts/', wasmUrl: '/pdf/wasm/', isEvalSupported: false,
   });
-  (await run(blob(), ctx({ pdfWasmUrl: '/w/' }))).dispose();
-  const c = getDocument.mock.calls[2]![0];
-  expect(c.wasmUrl).toBe('/w/');
-  expect('cMapUrl' in c || 'standardFontDataUrl' in c).toBe(false);
+});
+it('url: range loading, headers and credentials forwarded', async () => {
+  (await run('https://x/y.pdf')).dispose();
+  const a = getDocument.mock.calls[0]![0];
+  expect(a).toMatchObject({ url: 'https://x/y.pdf', disableAutoFetch: true, disableStream: true, withCredentials: false });
+  expect(a.httpHeaders).toBeUndefined();
+  const c = { ...ctx(), headers: new Headers({ authorization: 'Bearer t' }), credentials: 'include' as const };
+  (await run('https://x/y.pdf', c)).dispose();
+  expect(getDocument.mock.calls[1]![0]).toMatchObject({ httpHeaders: { authorization: 'Bearer t' }, withCredentials: true });
+  (await run('https://x/y.pdf', { ...ctx(), headers: [['x-a', '1']], credentials: 'same-origin' as const })).dispose();
+  expect(getDocument.mock.calls[2]![0]).toMatchObject({ httpHeaders: { 'x-a': '1' }, withCredentials: false });
+});
+it('url that is not a pdf -> ParseError', async () => {
+  getDocument.mockReturnValue({ promise: Promise.reject({ name: 'InvalidPDFException' }), destroy });
+  const e = await run('https://x/spoof.pdf').catch((x) => x);
+  expect(e).toBeInstanceOf(ParseError);
+  expect(e.message).toBe('failed to open pdf');
 });
 it('worker src: option wins, default is the bundled worker', async () => {
   (await run(blob(), ctx({ pdfWorkerSrc: '/w.mjs' }))).dispose();

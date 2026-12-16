@@ -50,6 +50,23 @@ describe('loadSource', () => {
   it('returns url for image/video URLs without fetching', async () => {
     expect(await loadSource('https://x/a.png?v=1', {}, sig)).toEqual({ url: 'https://x/a.png?v=1', type: 'png' });
   });
+  it('returns url for .pdf URLs without fetching (pdf.js loads it with range requests)', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await loadSource('https://x/a.PDF#page=2', {}, sig)).toEqual({ url: 'https://x/a.PDF#page=2', type: 'pdf' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('extensionless PDF URL: sniffs the first bytes, cancels the body, hands back the url', async () => {
+    const cancel = vi.fn();
+    // never closes: reading the whole body would hang
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('%P')); c.enqueue(new TextEncoder().encode('DF-1.7\n')); },
+      cancel,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    expect(await loadSource('https://x.test/doc?id=1', { maxFileSize: 1 }, sig)).toEqual({ url: 'https://x.test/doc?id=1', type: 'pdf' });
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
   it('limits csv blobs only', async () => {
     await expect(loadSource(csvBlob(), { maxFileSize: 3 }, sig)).rejects.toBeInstanceOf(FileTooLargeError);
     expect((await loadSource(csvBlob(), { maxFileSize: 1000 }, sig)).type).toBe('csv');

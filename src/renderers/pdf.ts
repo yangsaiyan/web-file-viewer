@@ -8,6 +8,11 @@ export function clampPage(n: number, total: number): number {
   return Math.min(Math.max(Math.trunc(n) || 1, 1), Math.max(total, 1));
 }
 
+// Resource folders default to pdfjs-dist's layout next to the bundled worker (<worker dir>/../cmaps/ etc.):
+// pdfjs-dist itself when run from src, the copies in dist/ (see vite.config.ts) when built. Bundlers
+// rewrite the worker URL, so this follows wherever the worker is served.
+const resource = (dir: string) => new URL(`../${dir}`, new URL(workerUrl, import.meta.url)).href;
+
 const clampZoom = (z: number) => Math.min(Math.max(z, 0.5), 4);
 
 interface Slot { gen: number; task?: RenderTask; text?: TextLayer; page?: PDFPageProxy; canvas?: HTMLCanvasElement }
@@ -22,17 +27,27 @@ const pdf: Renderer = async (src, container, ctx) => {
   const o = ctx.options;
   const params = {
     isEvalSupported: false,
-    ...(o.pdfCMapUrl && { cMapUrl: o.pdfCMapUrl, cMapPacked: true }),
-    ...(o.pdfStandardFontDataUrl && { standardFontDataUrl: o.pdfStandardFontDataUrl }),
-    ...(o.pdfWasmUrl && { wasmUrl: o.pdfWasmUrl }),
+    cMapUrl: o.pdfCMapUrl ?? resource('cmaps/'),
+    cMapPacked: true,
+    standardFontDataUrl: o.pdfStandardFontDataUrl ?? resource('standard_fonts/'),
+    wasmUrl: o.pdfWasmUrl ?? resource('wasm/'),
   };
+  // URL: pdf.js fetches only the byte ranges it needs (full download if the server lacks Range support)
+  const fromUrl = (url: string) => ({
+    ...params,
+    url,
+    disableAutoFetch: true,
+    disableStream: true,
+    withCredentials: ctx.credentials === 'include',
+    ...(ctx.headers && { httpHeaders: Object.fromEntries(new Headers(ctx.headers)) }),
+  });
   let task: ReturnType<typeof getDocument> | undefined;
   let doc: PDFDocumentProxy;
   let base: { width: number; height: number };
   try {
     const data = typeof src === 'string' ? undefined : new Uint8Array(await src.arrayBuffer());
     if (aborted()) throw aborted();
-    task = getDocument(data ? { ...params, data } : { ...params, url: src as string });
+    task = getDocument(data ? { ...params, data } : fromUrl(src as string));
     doc = await task.promise;
     if (aborted()) throw aborted();
     const p = await doc.getPage(1);

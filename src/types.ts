@@ -26,6 +26,9 @@ export interface LoadInfo {
 export interface RenderContext {
   signal: AbortSignal;
   options: ViewerOptions;
+  /** From `open()`, for renderers that fetch a URL themselves (pdf). */
+  headers?: HeadersInit;
+  credentials?: RequestCredentials;
 }
 export type Renderer = (
   src: Blob | string,

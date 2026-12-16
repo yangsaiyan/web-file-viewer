@@ -47,6 +47,23 @@ export async function readWithLimit(
   return new Blob(parts as BlobPart[], { type: res.headers.get('content-type') ?? '' });
 }
 
+// Peek at the first bytes through a clone, so a non-pdf body is still read in full from `res`.
+async function startsWithPdf(res: Response): Promise<boolean> {
+  if (!res.body) return false;
+  const reader = res.clone().body!.getReader();
+  let head = '';
+  try {
+    while (head.length < 4) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const b of value.subarray(0, 4)) head += String.fromCharCode(b);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return head.startsWith('%PDF');
+}
+
 export async function loadSource(
   src: File | Blob | string,
   o: OpenOptions,
@@ -55,12 +72,17 @@ export async function loadSource(
   const max = o.maxFileSize ?? Infinity;
   if (typeof src === 'string') {
     const hint = typeFromName(src.split(/[?#]/)[0]!);
-    const kind = hint && ['png', 'jpeg', 'webp', 'avif', 'mp4', 'webm'].includes(hint) ? hint : null;
+    // used directly: <img>/<video> src, or pdf.js with range requests (a spoofed .pdf fails there as ParseError)
+    const kind = hint && ['png', 'jpeg', 'webp', 'avif', 'mp4', 'webm', 'pdf'].includes(hint) ? hint : null;
     if (kind) return { url: src, type: kind };
     const res = await fetch(src, { headers: o.headers, credentials: o.credentials, signal });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
       throw new Error(`Fetch failed: ${res.status}`);
+    }
+    if (await startsWithPdf(res)) {
+      void res.body?.cancel().catch(() => {}); // pdf.js fetches it again, with range requests
+      return { url: src, type: 'pdf' };
     }
     const isExempt = (head: Blob) => detectType(head).then((t) => !LIMITED.has(t), () => false);
     const blob = await readWithLimit(res, max, signal, isExempt);

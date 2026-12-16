@@ -51,7 +51,7 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
         const load = loaders[KIND[loaded.type]];
         if (!load) throw new ParseError(`No renderer for ${loaded.type}`);
         const render = (await load()).default;
-        const out = await render((loaded.blob ?? loaded.url)!, el, { signal: ctrl.signal, options });
+        const out = await render((loaded.blob ?? loaded.url)!, el, { signal: ctrl.signal, options, headers: o.headers, credentials: o.credentials });
         if (ctrl.signal.aborted) { out.dispose(); return; }
         me.dispose = out.dispose;
         info = { type: loaded.type, size: loaded.blob?.size ?? 0, ...out.info };
