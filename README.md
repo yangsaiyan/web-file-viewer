@@ -8,6 +8,8 @@ Display a `File`, `Blob` or URL in a container element without caring about the 
 npm install web-file-viewer
 ```
 
+`engines.node` is `>=22.13.0`, the minimum of the `pdfjs-dist` dependency (the library itself runs in the browser; Node is only used by your install and bundler). Developing this repo (tests with jsdom/vitest, build with Vite) needs Node `^22.22.2 || ^24.15.0 || >=26`.
+
 Evergreen browsers only (module workers, AVIF). Your bundler must resolve `new URL('./x', import.meta.url)` worker assets (Vite, webpack 5, Rollup with a URL plugin).
 
 ## Quick start
