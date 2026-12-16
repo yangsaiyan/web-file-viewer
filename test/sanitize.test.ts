@@ -82,3 +82,47 @@ it('only data:image/ survives', () => {
   expect(s('<img src="data:image/png;base64,AAAA">')).toContain('data:image/png');
   expect(s('<style>p{background:url(data:text/html;base64,AAAA)}</style>')).not.toContain('data:');
 });
+
+describe('embedded fonts', () => {
+  const TTF = 'AAEAAAAMAIAAAwC4'; // base64 of a TrueType header (00 01 00 00 ...)
+  const OBF = 'application/vnd.openxmlformats-officedocument.obfuscatedfont';
+  const face = (src: string, family = "'My Font'") => `<style>@font-face {\r\n  font-family: ${family};\r\n  src: ${src};\r\n}\r\n</style><p>x</p>`;
+  it('keeps a data: font in @font-face (docx-preview output shape)', () => {
+    for (const mime of [OBF, 'application/octet-stream', 'font/ttf', 'application/x-font-ttf']) {
+      const out = s(face(`url(data:${mime};base64,${TTF})`));
+      expect(out).toContain(`src: url(data:${mime};base64,${TTF})`);
+      expect(out).toContain("font-family: 'My Font'");
+    }
+    expect(s(face(`url(data:font/woff2;base64,d09GMgABAAA)`))).toContain('d09GMgABAAA'); // wOF2
+    expect(s(face(`url(data:font/otf;base64,T1RUTwAKAIAA)`))).toContain('T1RUTwAKAIAA'); // OTTO
+  });
+  it('can be turned off', () => expect(s(face(`url(data:${OBF};base64,${TTF})`), { fonts: false })).not.toContain('data:'));
+  const bad: [string, string][] = [
+    ['http url in @font-face', face('url(http://evil.example/f.ttf)')],
+    ['protocol-relative in @font-face', face('url(//evil.example/f.ttf)')],
+    ['data:text/html in @font-face', face(`url(data:text/html;base64,${TTF})`)],
+    ['font mime, non-font bytes', face('url(data:font/ttf;base64,PGh0bWw+PHNjcmlwdD4)')],
+    ['octet-stream, non-font bytes', face('url(data:application/octet-stream;base64,PGh0bWw+PHNjcmlwdD4)')],
+    ['font data then remote url', face(`url(data:font/ttf;base64,${TTF}), url(http://evil.example/f)`)],
+    ['not base64', face(`url(data:font/ttf,${TTF})`)],
+    ['escaped data url', face(`url(data:font/ttf;base64,AAEAAA\\5c 41)`)],
+    ['font url outside @font-face', `<style>p{background:url(data:font/ttf;base64,${TTF})}</style>`],
+    ['font url in style attr', `<p style="background:url(data:font/ttf;base64,${TTF})">a</p>`],
+    ['font url in rule nested in @font-face', `<style>@font-face{p{background:url(data:font/ttf;base64,${TTF})}}</style>`],
+    ['font url in @font-face prelude', `<style>@font-face url(data:font/ttf;base64,${TTF}){src:url(data:font/ttf;base64,${TTF})}</style>`],
+    ['}-injection via family name', face(`url(data:${OBF};base64,${TTF})`, `X}p{background:url(data:font/ttf;base64,${TTF})}@font-face{src:url(http://evil.example/f)`)],
+    ['}-injection, escaped', face(`url(data:${OBF};base64,${TTF})`, `X\\7d p{background:url(data:font/ttf;base64,${TTF})`)],
+    ['data:text/html outside after injection', face(`url(data:${OBF};base64,${TTF})`, `X}p{background:url(data:text/html;base64,${TTF})}`)],
+  ];
+  for (const [name, html] of bad)
+    it(name, () => {
+      const out = s(html);
+      expect(out).not.toMatch(/evil|data:text|PGh0bWw|\\/);
+      expect(out).not.toMatch(/(background|p\s*\{)[^}]*data:/);
+    });
+  it('breakout payloads still neutralised with fonts allowed', () => {
+    const out = s(`<style>@font-face{font-family:"\\3c/style\\3e\\3cimg src=x onerror=alert(1)\\3e";src:url(data:font/ttf;base64,${TTF})}</style>`);
+    expect(out).not.toMatch(/<img|onerror=alert\(1\)>/);
+    expect(out.match(/<\/style>/gi)?.length).toBe(1);
+  });
+});

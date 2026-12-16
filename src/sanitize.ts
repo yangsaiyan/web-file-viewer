@@ -15,19 +15,40 @@ const normalizeCss = (css: string) =>
 // A `\` left after one decoding pass means a double escape (u\5c 72l( -> u\72l( = url( to a browser): drop it.
 const BAD = /<|\\|@import|expression\(|behavior|binding|image-set\(|image\(|cross-fade\(|element\(|src\(|javascript:|vbscript:/;
 
-const badChunk = (chunk: string) => {
-  const c = chunk.toLowerCase().replace(/\s+/g, '');
+// Embedded docx fonts: docx-preview emits `url(data:<[Content_Types].xml type>;base64,…)`, Word's type
+// being the obfuscatedFont one (octet-stream when the part has no type). The type is file-controlled,
+// so the decoded bytes must also start with a font signature (TrueType, OpenType, TTC, WOFF, WOFF2).
+const FONT_MIME = /^(application\/(vnd\.openxmlformats-officedocument\.obfuscatedfont|octet-stream|(x-)?font-[a-z0-9.+-]+)|font\/[a-z0-9.+-]+)$/i;
+const isFontData = (u: string) => {
+  const m = /^(["']?)data:([^;,]+);base64,([a-z0-9+/]+=*)\1$/i.exec(u);
+  if (!m || !FONT_MIME.test(m[2]!)) return false;
+  try {
+    return /^(\0\x01\0\0|OTTO|true|typ1|ttcf|wOFF|wOF2)/.test(atob(m[3]!.slice(0, 8)));
+  } catch {
+    return false;
+  }
+};
+
+const badChunk = (chunk: string, inFontFace: boolean) => {
+  const raw = chunk.replace(/\s+/g, '');
+  const c = raw.toLowerCase();
   if (BAD.test(c)) return true;
-  for (const m of c.matchAll(/url\(([^)]*)\)?/g)) if (!/^["']?data:image\//.test(m[1]!)) return true;
+  for (const m of raw.matchAll(/url\(([^)]*)\)?/gi))
+    if (!/^["']?data:image\//i.test(m[1]!) && !(inFontFace && !c.endsWith('{') && isFontData(m[1]!))) return true;
   return c.includes('url(') && !/url\([^)]*\)/.test(c); // unterminated url(
 };
 
 // Tokenize into statements; quotes and (...) are atomic so `;` inside url(data:...;base64,..) is safe.
-// A statement that is not clearly safe is dropped whole.
-export function cleanCss(css: string): string {
+// A statement that is not clearly safe is dropped whole. `fonts` allows font data: URLs, but only in
+// declarations directly inside an `@font-face` block.
+export function cleanCss(css: string, fonts = false): string {
+  const blocks: boolean[] = []; // per open block: is it @font-face?
   const out = (normalizeCss(css).match(/(?:"[^"]*"?|'[^']*'?|\([^)]*\)?|[^{};"'(])*[{};]?/g) ?? [])
     .map((chunk) => {
-      if (!badChunk(chunk)) return chunk;
+      const bad = badChunk(chunk, fonts && blocks.at(-1) === true);
+      if (chunk.endsWith('{')) blocks.push(!bad && /^@font-face\{$/i.test(chunk.replace(/\s+/g, '')));
+      else if (chunk.endsWith('}')) blocks.pop();
+      if (!bad) return chunk;
       return chunk.endsWith('{') ? '.x-removed{' : chunk.endsWith('}') ? '}' : '';
     })
     .join('');
@@ -43,11 +64,12 @@ const URL_ATTRS = new Set([
 
 type Purifier = ReturnType<typeof createDOMPurify>;
 let purify: Purifier | undefined;
+let allowFonts = false;
 const get = (): Purifier => {
   if (purify) return purify;
   const p = createDOMPurify(window);
   p.addHook('afterSanitizeAttributes', (node) => {
-    if (node.nodeName.toLowerCase() === 'style') node.textContent = cleanCss(node.textContent ?? '');
+    if (node.nodeName.toLowerCase() === 'style') node.textContent = cleanCss(node.textContent ?? '', allowFonts);
     for (const { name, value } of Array.from(node.attributes)) {
       const n = name.toLowerCase();
       if (n === 'style') node.setAttribute(name, cleanCss(value));
@@ -63,12 +85,19 @@ const get = (): Purifier => {
   return (purify = p);
 };
 
-export function sanitizeDocxHtml(html: string): string {
-  // Wrapped in a div instead of FORCE_BODY so a leading <style> is not hoisted into <head> and lost.
-  return get().sanitize(`<div>${html}</div>`, {
-    ADD_TAGS: ['style'],
-    FORBID_TAGS: ['form', 'input', 'button', 'select', 'textarea', 'option', 'base', 'link', 'meta', 'iframe', 'frame', 'object', 'embed', 'noscript', 'template'],
-    FORBID_ATTR: ['action', 'formaction', 'srcdoc'],
-    ALLOW_DATA_ATTR: false,
-  }) as string;
+/** `fonts`: keep embedded fonts (`@font-face` with a font `data:` URL); see cleanCss. */
+export function sanitizeDocxHtml(html: string, { fonts = true } = {}): string {
+  const p = get();
+  allowFonts = fonts;
+  try {
+    // Wrapped in a div instead of FORCE_BODY so a leading <style> is not hoisted into <head> and lost.
+    return p.sanitize(`<div>${html}</div>`, {
+      ADD_TAGS: ['style'],
+      FORBID_TAGS: ['form', 'input', 'button', 'select', 'textarea', 'option', 'base', 'link', 'meta', 'iframe', 'frame', 'object', 'embed', 'noscript', 'template'],
+      FORBID_ATTR: ['action', 'formaction', 'srcdoc'],
+      ALLOW_DATA_ATTR: false,
+    }) as string;
+  } finally {
+    allowFonts = false;
+  }
 }

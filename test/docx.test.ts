@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import docxRenderer from '../src/renderers/docx';
 import { ParseError } from '../src/errors';
 import { docx } from './fixtures';
@@ -17,7 +17,7 @@ it('renders into a fully sandboxed iframe', async () => {
   expect(f.getAttribute('sandbox')).toBe('');
   expect(f.getAttribute('title')).toBe('Document preview');
   expect(f.srcdoc).toContain(
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`,
   );
   expect(f.srcdoc).toContain('Hello');
   expect(f.srcdoc.toLowerCase()).not.toContain('<script');
@@ -84,4 +84,55 @@ it('hostile docx end to end', async () => {
   expect(d).not.toMatch(/<link|<iframe|<script/i);
   expect(d.match(/<\/style>/gi)?.length).toBe(d.match(/<style/gi)?.length);
   r.dispose();
+});
+
+describe('embedded fonts', () => {
+  const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+  const rels = (x: string) => `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${x}</Relationships>`;
+  const KEY = '{00000000-0000-0000-0000-000000000000}'; // all-zero key: obfuscation is a no-op
+  // fonts: [family name, content type, bytes]
+  const build = (fonts: [string, string, Uint8Array][]) => {
+    const files: Record<string, Uint8Array> = {
+      '[Content_Types].xml': strToU8(`${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${fonts.map(([, ct], i) => `<Override PartName="/word/fonts/f${i}.odttf" ContentType="${ct}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/></Types>`),
+      '_rels/.rels': strToU8(rels(`<Relationship Id="rId1" Type="${R}officeDocument" Target="word/document.xml"/>`)),
+      'word/_rels/document.xml.rels': strToU8(rels(`<Relationship Id="rId1" Type="${R}fontTable" Target="fontTable.xml"/>`)),
+      'word/_rels/fontTable.xml.rels': strToU8(rels(fonts.map((_, i) => `<Relationship Id="rF${i}" Type="${R}font" Target="fonts/f${i}.odttf"/>`).join(''))),
+      'word/fontTable.xml': strToU8(`${H}<w:fonts ${W}>${fonts.map(([n], i) => `<w:font w:name="${n}"><w:embedRegular r:id="rF${i}" w:fontKey="${KEY}"/></w:font>`).join('')}</w:fonts>`),
+      'word/document.xml': strToU8(`${H}<w:document ${W}><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>`),
+    };
+    fonts.forEach(([, , b], i) => (files[`word/fonts/f${i}.odttf`] = b));
+    return new Blob([zipSync(files).buffer.slice(0) as ArrayBuffer]);
+  };
+  const ttf = Uint8Array.from([0, 1, 0, 0, 0, 12, 0, 128, 0, 3, 0, 32, ...new Array(40).fill(65)]);
+  const OBF = 'application/vnd.openxmlformats-officedocument.obfuscatedFont';
+  const srcdoc = async (blob: Blob, options = {}) => {
+    const r = await docxRenderer(blob, mk(), { signal: new AbortController().signal, options });
+    const d = host.querySelector('iframe')!.srcdoc;
+    r.dispose();
+    return d;
+  };
+  it('keeps an embedded font as a data: URL in @font-face', async () => {
+    const d = await srcdoc(build([['My Font', OBF, ttf]]));
+    expect(d).toMatch(/@font-face\s*\{\s*font-family: 'My Font';\s*src: url\(data:[a-z./-]+;base64,AAEAAAAMAIAAAwAg/);
+  });
+  it('docxEmbeddedFonts: false drops fonts and font-src', async () => {
+    const d = await srcdoc(build([['My Font', OBF, ttf]]), { docxEmbeddedFonts: false });
+    expect(d).not.toMatch(/@font-face|data:application|font-src/);
+    expect(d).toContain("content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"");
+  });
+  it('hostile fonts', async () => {
+    const html = strToU8('<html><script>alert(1)</script>');
+    const d = await srcdoc(
+      build([
+        ['Html', 'text/html', html],
+        ['Fake', 'font/ttf', html],
+        ['X}p{background:url(data:font/ttf;base64,AAEAAAAMAIAAAwAg)}@font-face{src:url(http://evil.example/f)', OBF, ttf],
+      ]),
+    );
+    expect(d).not.toMatch(/data:text|PGh0bWw|evil\.example|<script/i);
+    expect(d).not.toMatch(/background[^;}]*data:/);
+    expect(d).toContain('Hello');
+  });
 });

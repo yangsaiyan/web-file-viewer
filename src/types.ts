@@ -9,6 +9,11 @@ export interface ViewerOptions {
   pdfStandardFontDataUrl?: string;
   /** Folder URL (trailing slash) of pdfjs-dist's `wasm/` (JPEG 2000 / JBIG2 decoders, common in scanned PDFs). */
   pdfWasmUrl?: string;
+  /**
+   * Show fonts embedded in a docx (default true). They are kept only as `data:` URLs inside `@font-face`
+   * and parsed by the browser's font engine; set false to never hand document fonts to it.
+   */
+  docxEmbeddedFonts?: boolean;
   onError?(e: ViewerError): void;
   onLoad?(i: LoadInfo): void;
 }
