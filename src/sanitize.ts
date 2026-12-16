@@ -33,17 +33,19 @@ const badChunk = (chunk: string, inFontFace: boolean) => {
   const raw = chunk.replace(/\s+/g, '');
   const c = raw.toLowerCase();
   if (BAD.test(c)) return true;
-  for (const m of raw.matchAll(/url\(([^)]*)\)?/gi))
+  for (const m of raw.matchAll(/url\(([^)]*)\)?/gi)) {
+    if (!m[0].endsWith(')')) return true; // unterminated url(
     if (!/^["']?data:image\//i.test(m[1]!) && !(inFontFace && !c.endsWith('{') && isFontData(m[1]!))) return true;
-  return c.includes('url(') && !/url\([^)]*\)/.test(c); // unterminated url(
+  }
+  return false;
 };
 
-// Tokenize into statements; quotes and (...) are atomic so `;` inside url(data:...;base64,..) is safe.
+// Tokenize into statements; quotes (ending at a newline, as in CSS) and (...) are atomic so `;` inside url(data:...;base64,..) is safe.
 // A statement that is not clearly safe is dropped whole. `fonts` allows font data: URLs, but only in
 // declarations directly inside an `@font-face` block.
 export function cleanCss(css: string, fonts = false): string {
   const blocks: boolean[] = []; // per open block: is it @font-face?
-  const out = (normalizeCss(css).match(/(?:"[^"]*"?|'[^']*'?|\([^)]*\)?|[^{};"'(])*[{};]?/g) ?? [])
+  const out = (normalizeCss(css).match(/(?:"[^"\n\r\f]*"?|'[^'\n\r\f]*'?|\([^)]*\)?|[^{};"'(])*[{};]?/g) ?? [])
     .map((chunk) => {
       const bad = badChunk(chunk, fonts && blocks.at(-1) === true);
       if (chunk.endsWith('{')) blocks.push(!bad && /^@font-face\{$/i.test(chunk.replace(/\s+/g, '')));

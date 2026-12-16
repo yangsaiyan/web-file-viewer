@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { sanitizeDocxHtml as s } from '../src/sanitize';
+import { cleanCss, sanitizeDocxHtml as s } from '../src/sanitize';
 
 describe('removed', () => {
   const bad: [string, string, RegExp][] = [
@@ -124,5 +124,29 @@ describe('embedded fonts', () => {
     const out = s(`<style>@font-face{font-family:"\\3c/style\\3e\\3cimg src=x onerror=alert(1)\\3e";src:url(data:font/ttf;base64,${TTF})}</style>`);
     expect(out).not.toMatch(/<img|onerror=alert\(1\)>/);
     expect(out.match(/<\/style>/gi)?.length).toBe(1);
+  });
+});
+
+describe('css filter edge cases', () => {
+  it('unterminated url( flood is linear (2 MB under 2 s)', () => {
+    const flood = 'url(data:image/png,' + 'url('.repeat(500_000); // first match passes, no `)` anywhere
+    for (const css of [flood, `p{x:${flood}`, `@font-face{font-family:"${flood}"}`]) {
+      const t = Date.now();
+      expect(cleanCss(css, true)).not.toContain('url(');
+      expect(Date.now() - t).toBeLessThan(2000);
+    }
+  });
+  it('unterminated url( is still dropped', () => {
+    expect(cleanCss('p{background:url(data:image/png;base64,AA}', true)).not.toContain('url(');
+    expect(cleanCss('p{color:red;background:url(http://evil', true)).toBe('p{color:red;');
+  });
+  it('a CSS string ends at a newline, so a font url cannot hide in one', () => {
+    for (const nl of ['\n', '\r', '\f'])
+      for (const q of ['"', "'"])
+        expect(cleanCss(`@font-face{src:${q}${nl}}div{x:url(data:font/ttf;base64,AAEAAAAA)}`, true)).not.toContain('data:');
+  });
+  it('escaped quotes inside strings still tokenize', () => {
+    expect(cleanCss(`p{content:"a\\"b;c";color:red}`)).toContain('color:red');
+    expect(cleanCss(`p{content:"a\\"};background:url(http://evil)}`)).not.toContain('evil');
   });
 });
