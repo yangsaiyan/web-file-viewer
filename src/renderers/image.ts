@@ -1,4 +1,5 @@
 import type { Renderer } from '../types';
+import { dragPan } from './drag';
 import { on, settle } from './loaded';
 
 const MIN = 0.25, MAX = 8, STEP = 2 ** 0.5;
@@ -10,7 +11,8 @@ const image: Renderer = async (src, container, ctx) => {
   const img = document.createElement('img');
   img.src = url;
   img.alt = 'Image preview';
-  wrap.style.cssText = 'overflow:auto;max-width:100%;max-height:100%;';
+  wrap.style.cssText = 'overflow:auto;max-width:100%;max-height:80vh;';
+  bar.style.cssText = 'position:sticky;top:0;left:0;'; // zoom buttons stay put while panning
   img.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;';
   let scale = 1;
   const zoom = (label: string, text: string, f: number) => {
@@ -29,6 +31,7 @@ const image: Renderer = async (src, container, ctx) => {
   zoom('Zoom out', '−', 1 / STEP);
   zoom('Zoom in', '+', STEP);
   wrap.append(bar, img);
+  dragPan(wrap);
   container.append(wrap);
   let done = false;
   const dispose = () => {

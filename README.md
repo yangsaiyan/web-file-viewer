@@ -85,6 +85,8 @@ Not supported: legacy `.doc` / `.xls`, svg (deliberately, see Security), pptx an
 - Magic-byte detection; no SVG support (no script-bearing image format).
 - Object URLs are revoked on `destroy()` and re-open.
 
+Zoomed images and PDF pages can be panned by dragging with the mouse (touch scrolls natively). PDF text stays selectable: drag from a blank part of the page to pan.
+
 ## Recommended host CSP
 
 ```

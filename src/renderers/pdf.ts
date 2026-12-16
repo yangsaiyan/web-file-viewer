@@ -3,6 +3,7 @@ import { GlobalWorkerOptions, TextLayer, getDocument } from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { ParseError } from '../errors';
 import type { Renderer } from '../types';
+import { dragPan } from './drag';
 
 export function clampPage(n: number, total: number): number {
   return Math.min(Math.max(Math.trunc(n) || 1, 1), Math.max(total, 1));
@@ -92,6 +93,7 @@ const pdf: Renderer = async (src, container, ctx) => {
   const root = el('div');
   const scroller = el('div');
   scroller.style.cssText = 'overflow:auto;max-height:80vh;text-align:center';
+  dragPan(scroller);
   const input = el('input') as HTMLInputElement;
   input.type = 'number';
   input.min = '1';
